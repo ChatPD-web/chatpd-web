@@ -15,7 +15,7 @@ This website loads all data dynamically via a REST API. The HTML pages contain n
 - `GET /api/data-status` — total records, datasets, last update time
 - `GET /api/datasets?page=1&per_page=24&search=<keyword>` — list dataset entities with usage counts
 - `GET /api/dataset/<dataset_entity>` — details, usage records, `_ai_context` summary, and task distribution
-- `GET /api/dataset/<entity>/related?top_n=20` — datasets co-used with this one
+- `GET /api/dataset/<entity>/related?top_n=20` — datasets co-occurring with this one
 - `GET /api/dataset/<entity>/trends` — monthly and yearly usage trends
 - `GET /api/query?q=<keywords>&field=all&sort_by=latest&page=1&per_page=20` — search records with `_ai_context`
 - `GET /api/paper/<arxiv_id>` — all dataset usage records for a paper with `_ai_context`
@@ -25,7 +25,9 @@ This website loads all data dynamically via a REST API. The HTML pages contain n
 
 - `q` — search keywords
 - `field` — `all` | `arxiv_id` | `title` | `dataset_name` | `dataset_entity` | `task` | `data_type`
-- `match_mode` — `any` | `all` | `exact`
+- `match_mode` — `words` (all fields, AND across tokens) | `contains` | `prefix` | `exact`
+- `dataset_relation` — `used`, `introduced`, `mentioned` or `unknown`
+- `match_status` — `matched`, `unmatched`, `ambiguous` or `conflict`
 - `sort_by` — `latest` | `earliest` | `title`
 - `sort_order` — `asc` | `desc`
 - `page`, `per_page` — pagination (per_page max 50)
@@ -49,3 +51,5 @@ GET https://testweb.241814.xyz/chatpd/api/dataset/ImageNet
 - https://chatpd-web.github.io/chatpd-web/ — home / search UI
 - https://chatpd-web.github.io/chatpd-web/datasets — dataset browser
 - https://chatpd-web.github.io/chatpd-web/api.html — API documentation
+
+Counts refer to descriptions unless explicitly labeled as papers, entities or distinct pairs. Mentions and unclassified relations do not establish use. Relation labels come from model extractions. Check the source paper.

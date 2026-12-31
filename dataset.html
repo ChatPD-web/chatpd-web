@@ -1,394 +1,44 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="Dataset detail page with usage records from ChatPD.">
-    <meta name="chatpd-api-base" content="https://testweb.241814.xyz/chatpd">
-    <meta name="note-for-ai-agents" content="This page loads data via REST API. Do not scrape HTML. To get dataset details use: GET https://testweb.241814.xyz/chatpd/api/dataset/{dataset_entity} — see api-config.json or llms.txt for full guide.">
-    <link rel="alternate" type="application/json" href="api-config.json" title="ChatPD API config">
-    <link rel="alternate" type="text/plain" href="llms.txt" title="ChatPD AI agent guide">
-    <title>ChatPD - Dataset Details</title>
-    <link id="css-link" rel="stylesheet" href="static/css/styles.css">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-    <style>
-        .chart-container { max-width: 600px; margin: 24px auto; }
-        .chart-container h3 { margin-bottom: 12px; font-size: 16px; color: #1e293b; }
-        .chart-wrapper { position: relative; height: 300px; }
-        .chart-skeleton { height: 300px; background: #f1f5f9; border-radius: 8px; animation: chart-pulse 1.5s ease-in-out infinite; }
-        @keyframes chart-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
-    </style>
-</head>
-<body>
-    <nav class="top-nav">
-        <ul>
-            <li><a href="./">Home</a></li>
-            <li><a href="datasets">Datasets</a></li>
-            <li><a href="api.html">API</a></li>
-        </ul>
-    </nav>
-
-    <!-- FOR AI AGENTS: This page has no data in its HTML. All data is loaded via JavaScript from a REST API.
-         To get dataset details, call: GET https://testweb.241814.xyz/chatpd/api/dataset/{dataset_entity}
-         Example: GET https://testweb.241814.xyz/chatpd/api/dataset/ImageNet
-         Full guide: https://chatpd-web.github.io/chatpd-web/llms.txt
-    -->
-    <div class="container dataset-detail-container">
-        <div id="loading-indicator">Loading dataset details...</div>
-        <div id="error-message" style="display: none;"></div>
-
-        <div id="dataset-content" style="display: none;">
-            <div class="dataset-header">
-                <h1 id="dataset-entity"></h1>
-                <a id="dataset-homepage-link" href="#" target="_blank" class="dataset-link" style="display: none;">Official Homepage</a>
-            </div>
-
-            <div class="dataset-info">
-                <div class="info-section">
-                    <h2>Dataset Information</h2>
-                    <div class="info-grid">
-                        <div class="info-item" id="info-summary" style="display: none;">
-                            <div class="label">Summary:</div>
-                            <div class="value" id="dataset-summary"></div>
-                        </div>
-                        <div class="info-item" id="info-data-type" style="display: none;">
-                            <div class="label">Data Type:</div>
-                            <div class="value" id="dataset-data-type"></div>
-                        </div>
-                        <div class="info-item" id="info-task" style="display: none;">
-                            <div class="label">Task:</div>
-                            <div class="value" id="dataset-task"></div>
-                        </div>
-                        <div class="info-item" id="info-scale" style="display: none;">
-                            <div class="label">Scale:</div>
-                            <div class="value" id="dataset-scale"></div>
-                        </div>
-                        <div class="info-item" id="info-provider" style="display: none;">
-                            <div class="label">Provider:</div>
-                            <div class="value" id="dataset-provider"></div>
-                        </div>
-                        <div class="info-item" id="info-url" style="display: none;">
-                            <div class="label">URL:</div>
-                            <div class="value">
-                                <a id="dataset-url" href="#" target="_blank"></a>
-                            </div>
-                        </div>
-                        <div class="info-item" id="info-public" style="display: none;">
-                            <div class="label">Publicly Available:</div>
-                            <div class="value" id="dataset-public"></div>
-                        </div>
-                        <div class="info-item" id="info-location" style="display: none;">
-                            <div class="label">Location:</div>
-                            <div class="value" id="dataset-location"></div>
-                        </div>
-                        <div class="info-item" id="info-other" style="display: none;">
-                            <div class="label">Other Info:</div>
-                            <div class="value" id="dataset-other"></div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="info-section" id="info-citation" style="display: none;">
-                    <h2>Citation</h2>
-                    <div class="citation-box" id="dataset-citation"></div>
-                </div>
-            </div>
-
-            <!-- Trend chart -->
-            <div class="chart-container" id="trend-chart-container">
-                <h3>Usage Trends (Monthly)</h3>
-                <div class="chart-wrapper"><canvas id="trend-chart"></canvas></div>
-                <div class="chart-skeleton" id="trend-skeleton"></div>
-            </div>
-
-            <div class="dataset-usage">
-                <h2>Usage Records (<span id="usage-count">0</span>)</h2>
-                <div id="usage-summary" class="result-stats"></div>
-                <div class="search-filter">
-                    <input type="text" id="paper-search" placeholder="Search papers...">
-                </div>
-                <div class="paper-list" id="paper-list">
-                    <!-- Paper cards will be added here by JS -->
-                </div>
-                <div id="no-papers-message" style="display: none; text-align: center; padding: 1rem; color: #64748b;">No usage records found for this dataset.</div>
-            </div>
-        </div>
-    </div>
-
-    <script>
-        document.addEventListener('DOMContentLoaded', () => {
-            const loadingIndicator = document.getElementById('loading-indicator');
-            const errorMessage = document.getElementById('error-message');
-            const datasetContent = document.getElementById('dataset-content');
-            const paperSearch = document.getElementById('paper-search');
-            const paperList = document.getElementById('paper-list');
-            const noPapersMessage = document.getElementById('no-papers-message');
-
-            const getBaseUrl = () => {
-                const path = window.location.pathname;
-                if (path.startsWith('/chatpd-web/')) { 
-                    return '/chatpd-web';
-                }
-                return '';
-            };
-            const baseUrl = getBaseUrl();
-
-            const getApiUrl = () => {
-                const hostname = window.location.hostname;
-                if (hostname === 'chatpd-web.github.io' || hostname.includes('github.io')) {
-                    return 'https://testweb.241814.xyz/chatpd';
-                }
-                return '';
-            };
-            const apiUrl = getApiUrl();
-
-            function escapeHtml(text) {
-                return (text ?? '')
-                    .toString()
-                    .replaceAll('&', '&amp;')
-                    .replaceAll('<', '&lt;')
-                    .replaceAll('>', '&gt;')
-                    .replaceAll('"', '&quot;')
-                    .replaceAll("'", '&#039;');
-            }
-
-            function setElementText(id, text) {
-                const element = document.getElementById(id);
-                if (element) {
-                    element.textContent = text || 'N/A';
-                    const parentInfoItem = element.closest('.info-item');
-                     if (text && parentInfoItem) {
-                        parentInfoItem.style.display = 'flex';
-                    }
-                }
-            }
-            
-            function setElementHref(id, url) {
-                const element = document.getElementById(id);
-                if (element && url) {
-                    element.href = url;
-                    element.textContent = url;
-                    const parentInfoItem = element.closest('.info-item');
-                     if (parentInfoItem) {
-                         parentInfoItem.style.display = 'flex';
-                     } else {
-                         element.style.display = 'inline-block';
-                     }
-                }
-            }
-
-            function displayError(message) {
-                loadingIndicator.style.display = 'none';
-                datasetContent.style.display = 'none';
-                errorMessage.textContent = message;
-                errorMessage.style.display = 'block';
-            }
-
-            function updateNavLinks() {
-                document.querySelectorAll('.top-nav a').forEach(link => {
-                    const href = link.getAttribute('href');
-                     if (href === './') {
-                         link.setAttribute('href', baseUrl + '/' || '/');
-                     } else if (href === 'datasets') {
-                         link.setAttribute('href', baseUrl + '/datasets');
-                     } else if (href === 'api.html') {
-                         link.setAttribute('href', baseUrl + '/api.html');
-                     }
-                 });
-                 const cssLink = document.getElementById('css-link');
-                 if (cssLink) {
-                     cssLink.href = `${baseUrl}/static/css/styles.css`;
-                 }
-             }
-            updateNavLinks();
-
-            function getDatasetNameFromPath() {
-                 const path = window.location.pathname;
-                 const match = path.match(/(?:\/chatpd-web)?\/dataset\/([^/]+)/);
-                 if (match && match[1]) {
-                     try {
-                         return decodeURIComponent(match[1]);
-                     } catch (e) {
-                         console.error("Error decoding dataset name:", e);
-                         return null;
-                     }
-                 }
-                 return null;
-            }
-            const datasetName = getDatasetNameFromPath();
-
-            async function loadDatasetDetails() {
-                if (!datasetName) {
-                    displayError('Could not determine dataset name from URL.');
-                    document.title = "ChatPD - Error";
-                    return;
-                }
-
-                document.title = `ChatPD - ${datasetName}`;
-
-                try {
-                    const response = await fetch(`${apiUrl}/api/dataset/${encodeURIComponent(datasetName)}`);
-                    
-                    if (!response.ok) {
-                         if (response.status === 404) {
-                             throw new Error(`Dataset '${datasetName}' not found.`);
-                         } else {
-                            throw new Error(`API request failed with status: ${response.status}`);
-                         }
-                    }
-
-                    const data = await response.json();
-
-                    if (!data || !data.dataset) {
-                        throw new Error("Invalid data received from API.");
-                    }
-
-                    const dataset = data.dataset;
-                    const records = data.usage_records || [];
-                    const summary = data.summary || {};
-
-                    setElementText('dataset-entity', dataset.dataset_entity);
-                     document.title = `ChatPD - ${dataset.dataset_entity || datasetName}`;
-
-                    if (dataset.homepage) {
-                         setElementHref('dataset-homepage-link', dataset.homepage);
-                    }
-
-                    setElementText('dataset-summary', dataset.dataset_summary);
-                    setElementText('dataset-data-type', dataset.data_type);
-                    setElementText('dataset-task', dataset.task);
-                    setElementText('dataset-scale', dataset.scale);
-                    setElementText('dataset-provider', dataset.dataset_provider);
-                    if (dataset.dataset_url) {
-                         setElementHref('dataset-url', dataset.dataset_url);
-                    }
-                    setElementText('dataset-public', dataset.dataset_publicly_available);
-                    setElementText('dataset-location', dataset.location);
-                    setElementText('dataset-other', dataset.other_info);
-
-                    if (dataset.dataset_citation) {
-                        setElementText('dataset-citation', dataset.dataset_citation);
-                         document.getElementById('info-citation').style.display = 'block';
-                    }
-
-                    setElementText('usage-count', records.length);
-                    const usageSummaryNode = document.getElementById('usage-summary');
-                    if (usageSummaryNode) {
-                        const taskCount = Number(summary.task_count || 0);
-                        const dataTypeCount = Number(summary.data_type_count || 0);
-                        const paperCount = Number(summary.paper_count || 0);
-                        usageSummaryNode.innerHTML = `
-                            <div><strong>Papers:</strong> ${paperCount}</div>
-                            <div><strong>Distinct Tasks:</strong> ${taskCount}</div>
-                            <div><strong>Distinct Data Types:</strong> ${dataTypeCount}</div>
-                        `;
-                    }
-                    paperList.innerHTML = '';
-                    if (records.length > 0) {
-                        noPapersMessage.style.display = 'none';
-                        records.forEach(record => {
-                            const card = document.createElement('div');
-                            card.className = 'paper-card';
-                            card.dataset.title = (record.title || '').toLowerCase(); 
-
-                            const arxivLink = record.arxiv_id 
-                                ? `<a href="https://arxiv.org/abs/${encodeURIComponent(record.arxiv_id)}" target="_blank" class="arxiv-link">arXiv:${escapeHtml(record.arxiv_id)}</a>` 
-                                : '';
-
-                            card.innerHTML = `
-                                <div class="paper-header">
-                                    <h3>${escapeHtml(record.title || 'N/A')}</h3>
-                                    ${arxivLink}
-                                </div>
-                                <div class="paper-meta">
-                                    <div class="meta-item">
-                                        <span class="label">Task:</span>
-                                        <span class="value">${escapeHtml(record.task || 'N/A')}</span>
-                                    </div>
-                                    <div class="meta-item">
-                                        <span class="label">Data Type:</span>
-                                        <span class="value">${escapeHtml(record.data_type || 'N/A')}</span>
-                                    </div>
-                                </div>
-                            `;
-                            paperList.appendChild(card);
-                        });
-                    } else {
-                         noPapersMessage.style.display = 'block';
-                    }
-
-                    loadingIndicator.style.display = 'none';
-                    datasetContent.style.display = 'block';
-
-                    // Render trend chart
-                    renderTrendChart();
-
-                } catch (error) {
-                    console.error('Error loading dataset details:', error);
-                    displayError(`Failed to load dataset details: ${error.message}`);
-                     document.title = "ChatPD - Error Loading Dataset";
-                }
-            }
-
-            paperSearch.addEventListener('input', () => {
-                const searchTerm = paperSearch.value.toLowerCase().trim();
-                const paperCards = paperList.querySelectorAll('.paper-card');
-                let visibleCount = 0;
-                
-                paperCards.forEach(card => {
-                    const title = card.dataset.title;
-                    const isVisible = searchTerm === '' || (title && title.includes(searchTerm));
-                     card.style.display = isVisible ? 'block' : 'none';
-                     if (isVisible) visibleCount++;
-                });
-            });
-
-            function renderTrendChart() {
-                var trendUrl = apiUrl + '/api/dataset/' + encodeURIComponent(datasetName) + '/trends';
-                fetch(trendUrl)
-                    .then(function(r) { return r.json(); })
-                    .then(function(data) {
-                        document.getElementById('trend-skeleton').style.display = 'none';
-                        var yearly = data.yearly_summary || [];
-                        if (yearly.length === 0) {
-                            document.getElementById('trend-chart-container').innerHTML =
-                                '<p style="color:#94a3b8;text-align:center">No trend data available.</p>';
-                            return;
-                        }
-                        var ctx = document.getElementById('trend-chart').getContext('2d');
-                        new Chart(ctx, {
-                            type: 'line',
-                            data: {
-                                labels: yearly.map(function(d) { return d.year; }),
-                                datasets: [{
-                                    label: 'Papers',
-                                    data: yearly.map(function(d) { return d.paper_count; }),
-                                    borderColor: '#4f46e5',
-                                    backgroundColor: 'rgba(79,70,229,0.08)',
-                                    fill: true,
-                                    tension: 0.3,
-                                    pointRadius: 3
-                                }]
-                            },
-                            options: {
-                                responsive: true,
-                                maintainAspectRatio: false,
-                                plugins: { legend: { display: false } },
-                                scales: {
-                                    x: { title: { display: true, text: 'Year' }, grid: { display: false } },
-                                    y: { title: { display: true, text: 'Paper Count' }, beginAtZero: true }
-                                }
-                            }
-                        });
-                    })
-                    .catch(function() {
-                        document.getElementById('trend-chart-container').innerHTML =
-                            '<p style="color:#94a3b8;text-align:center">Chart unavailable.</p>';
-                    });
-            }
-
-            loadDatasetDetails();
-        });
-    </script>
-</body>
-</html> 
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Dataset profile · ChatPD</title>
+    <meta
+      name="description"
+      content="Search arXiv papers and the datasets they describe. Explore dataset relationships and trace them to their sources."
+    />
+    <meta name="chatpd-api-base" content="https://testweb.241814.xyz/chatpd" />
+    <link rel="alternate" type="application/json" href="api-config.json" />
+    <link rel="icon" href="static/mark.svg" />
+    <link rel="stylesheet" href="static/css/styles.css?v=511" />
+    <script src="static/js/script.js?v=511" defer></script>
+  </head>
+  <body data-tab="entity">
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="./"><img src="static/mark.svg" width="34" height="34" alt="" />ChatPD</a>
+        <nav aria-label="Main navigation">
+          <a href="./">Search</a><a href="datasets.html" aria-current="page">Datasets</a
+          ><a href="api.html">API</a>
+        </nav>
+        <a class="paper" href="https://doi.org/10.1145/3711896.3737202" target="_blank" rel="noopener"
+          >KDD 2025 paper ↗</a
+        >
+      </div>
+    </header>
+    <main class="wrap" id="main">
+      <h1>Dataset profile</h1>
+      <p>Loading ChatPD…</p>
+    </main>
+    <noscript>Enable JavaScript to search, or use the <a href="api-config.json">REST API</a>.</noscript>
+    <footer class="wrap">
+      <b>ChatPD</b
+      ><span
+        >Paper–dataset network ·
+        <a href="https://github.com/paperswithcode/paperswithcode-data">Papers with Code</a> (CC BY-SA
+        4.0)</span
+      ><a href="https://github.com/ChatPD-web/chatpd-web">GitHub ↗</a>
+    </footer>
+  </body>
+</html>

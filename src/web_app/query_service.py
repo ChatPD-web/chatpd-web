@@ -2,13 +2,17 @@ from functools import lru_cache
 from math import ceil
 from typing import Dict, List, Optional, Tuple
 import os
+import json
+import re
+from pathlib import Path
 import sqlite3
 
 DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data/chatpd_data.db")
 
 
 def get_db_connection():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(Path(DB_PATH).as_uri() + "?mode=ro&immutable=1", uri=True)
+    conn.execute("PRAGMA mmap_size=268435456")
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -19,6 +23,8 @@ def return_db_connection(conn):
 # 用户可用查询字段映射
 QUERYABLE_FIELDS = {
     "all": None,
+    "dataset_relation": "dataset_relation",
+    "match_status": "match_status",
     "arxiv_id": "arxiv_id",
     "title": "title",
     "dataset_name": "dataset_name",
@@ -27,26 +33,23 @@ QUERYABLE_FIELDS = {
     "data_type": "data_type",
 }
 
-QUERY_MATCH_MODES = {"contains", "exact", "prefix"}
+QUERY_MATCH_MODES = {"contains", "exact", "prefix", "words"}
 QUERY_LOGIC_MODES = {"and", "or"}
 DEFAULT_SORT_BY = "latest"
 DEFAULT_SORT_ORDER = "desc"
 
-ARXIV_TIME_SQL = """
-CASE
-    WHEN arxiv_id GLOB '[0-9][0-9][0-9][0-9].[0-9]*'
-    THEN CAST(REPLACE(arxiv_id, '.', '') AS INTEGER)
-    ELSE NULL
-END
-"""
+ARXIV_TIME_SQL = "arxiv_time_key"
+ARXIV_YYMM_SQL = "arxiv_yymm_key"
 
-ARXIV_YYMM_SQL = """
-CASE
-    WHEN arxiv_id GLOB '[0-9][0-9][0-9][0-9].[0-9]*'
-    THEN CAST(SUBSTR(arxiv_id, 1, 4) AS INTEGER)
-    ELSE NULL
-END
-"""
+
+@lru_cache(maxsize=1)
+def metadata():
+    conn = get_db_connection()
+    try:
+        return {k: json.loads(v) for k, v in conn.execute("SELECT key, value FROM metadata")}
+    finally:
+        conn.close()
+
 
 SORTABLE_FIELDS = {
     "title": "title",
@@ -77,7 +80,8 @@ SELECT_FIELDS = """
         ELSE title
     END as title,
     dataset_name, dataset_summary, task, data_type,
-    location, scale, dataset_url, dataset_entity, other_info, homepage
+    location, scale, dataset_url, dataset_entity, other_info, homepage,
+    match_status, dataset_source, dataset_relation, dataset_provider, dataset_citation
 """
 
 
@@ -98,6 +102,16 @@ def _build_query_condition(q: str, field: str, match_mode: str) -> Tuple[str, Li
     if match_mode not in QUERY_MATCH_MODES:
         raise ValueError("Invalid match_mode")
 
+    if len(q) > 512:
+        raise ValueError("Search text too long")
+    if match_mode == "words":
+        if field != "all":
+            raise ValueError("words requires field=all")
+        words = re.findall(r"[^\W_]+", q, flags=re.UNICODE)
+        if not 1 <= len(words) <= 24:
+            raise ValueError("Provide 1 to 24 search terms")
+        expression = " AND ".join('"' + word + '"' for word in words)
+        return "rowid IN (SELECT rowid FROM search_index WHERE search_index MATCH ?)", [expression]
     if match_mode == "exact":
         operator = "="
     else:
@@ -190,7 +204,7 @@ def _build_where_clause(
             }
         )
 
-    if not sql_parts and (q or "").strip():
+    if (q or "").strip():
         clause, clause_params = _build_query_condition(q.strip(), field, match_mode)
         sql_parts.append(clause)
         params.extend(clause_params)
@@ -206,10 +220,10 @@ def _build_where_clause(
         return "", [], []
 
     joined = f" {logic.upper()} ".join([f"({part})" for part in sql_parts])
-    return f" WHERE {joined}", params, rules
+    return f" WHERE ({joined})", params, rules
 
 
-def _distribution_sql(where_clause: str, field_name: str) -> str:
+def _distribution_sql(where_clause: str, field_name: str, table: str) -> str:
     extra_where = (
         f"{where_clause} AND {field_name} IS NOT NULL AND {field_name} != ''"
         if where_clause
@@ -217,7 +231,7 @@ def _distribution_sql(where_clause: str, field_name: str) -> str:
     )
     return f"""
         SELECT {field_name} AS name, COUNT(*) AS count
-        FROM dataset_usage
+        FROM {table}
         {extra_where}
         GROUP BY {field_name}
         ORDER BY count DESC, name ASC
@@ -288,29 +302,51 @@ def search_records(
     try:
         cursor = conn.cursor()
 
-        count_sql = f"SELECT COUNT(*) AS count FROM dataset_usage{where_clause}"
-        cursor.execute(count_sql, params)
-        total_count = cursor.fetchone()["count"]
+        # A full-text posting is a rowid. Rank the compact projection before
+        # fetching descriptions, so common terms do not read every long record.
+        facet_keys = {"dataset_relation", "match_status", "task", "data_type"}
+        fast = (sort_by in {"latest", "earliest"}
+                and any(rule["match_mode"] == "words" for rule in effective_rules)
+                and all(rule["match_mode"] == "words" or rule["field"] in facet_keys
+                        for rule in effective_rules))
+        table = "facets" if fast else "dataset_usage"
+        count_sql = f"SELECT COUNT(*) AS count FROM {table}{where_clause}"
+        if not where_clause:
+            total_count = metadata()["clean"]
+        else:
+            total_count = cursor.execute(count_sql, params).fetchone()["count"]
         total_pages = ceil(total_count / per_page) if total_count else 0
 
         query_sql = f"""
             SELECT {SELECT_FIELDS}
             FROM dataset_usage
             {where_clause}
-            ORDER BY {sort_column} {sort_order.upper()}, title ASC
+            ORDER BY {sort_column} {sort_order.upper()}, rowid {sort_order.upper()}
             LIMIT ? OFFSET ?
         """
         offset = (page - 1) * per_page
+        if fast:
+            query_sql = f"""
+                SELECT {SELECT_FIELDS} FROM dataset_usage WHERE rowid IN (
+                    SELECT id FROM facets {where_clause}
+                    ORDER BY arxiv_time_key {sort_order.upper()}, id {sort_order.upper()}
+                    LIMIT ? OFFSET ?
+                ) ORDER BY arxiv_time_key {sort_order.upper()}, rowid {sort_order.upper()}
+            """
         cursor.execute(query_sql, params + [per_page, offset])
         rows = [dict(row) for row in cursor.fetchall()]
 
         stats = None
-        if include_stats:
-            task_sql = _distribution_sql(where_clause, "task")
+        if include_stats and not where_clause:
+            stats = {key + "_distribution": [{"name": name, "count": count}
+                                             for name, count in metadata()[key][:12]]
+                     for key in ("task", "data_type")}
+        elif include_stats:
+            task_sql = _distribution_sql(where_clause, "task", table)
             cursor.execute(task_sql, params)
             task_distribution = [dict(row) for row in cursor.fetchall()]
 
-            data_type_sql = _distribution_sql(where_clause, "data_type")
+            data_type_sql = _distribution_sql(where_clause, "data_type", table)
             cursor.execute(data_type_sql, params)
             data_type_distribution = [dict(row) for row in cursor.fetchall()]
 
@@ -567,7 +603,7 @@ def build_ai_context_for_query(results_count: int, q: str, results: List[Dict]) 
 
     query_summary = (
         f"Found {results_count:,} records matching '{q}' "
-        f"across {len(datasets):,} datasets and {len(papers):,} papers"
+        f"with {len(datasets):,} matched datasets and {len(papers):,} papers in the sample"
     )
 
     suggested = []
@@ -592,10 +628,7 @@ def build_ai_context_for_datasets() -> Dict:
     try:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT dataset_entity, COUNT(*) as usage_count
-            FROM dataset_usage
-            WHERE dataset_entity IS NOT NULL AND dataset_entity != ''
-            GROUP BY dataset_entity
+            SELECT dataset_entity, usage_count FROM catalog
             ORDER BY usage_count DESC
             LIMIT 10
         """)

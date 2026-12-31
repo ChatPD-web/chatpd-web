@@ -29,3 +29,10 @@ chapd.service
 DEPLOYMENT_README.md
 install_service.sh
 start_chatpd.sh.superpowers/
+
+# Staging-only inputs and derived data
+*.ndjson
+*.ndjson.zst
+*.db
+*.db-*
+*.db.zst

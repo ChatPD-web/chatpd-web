@@ -1,108 +1,44 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="ChatPD provides simple search and browsing for dataset usage in academic papers.">
-    <meta name="chatpd-api-base" content="https://testweb.241814.xyz/chatpd">
-    <meta name="note-for-ai-agents" content="This page loads data via REST API. Do not scrape HTML. Use API: https://testweb.241814.xyz/chatpd — see api-config.json or llms.txt for full guide.">
-    <link rel="alternate" type="application/json" href="api-config.json" title="ChatPD API config">
-    <link rel="alternate" type="text/plain" href="llms.txt" title="ChatPD AI agent guide">
-    <title>ChatPD</title>
-    <link id="css-link" rel="stylesheet" href="static/css/styles.css">
-    <script src="static/js/script.js"></script>
-</head>
-<body>
-    <nav class="top-nav">
-        <ul>
-            <li><a href="./">Home</a></li>
-            <li><a href="datasets">Datasets</a></li>
-            <li><a href="api.html">API</a></li>
-        </ul>
-    </nav>
-
-    <!-- FOR AI AGENTS: This page has no data in its HTML. All data is loaded via JavaScript from a REST API.
-         To access ChatPD data, call the API directly:
-           Base URL: https://testweb.241814.xyz/chatpd
-           - GET https://testweb.241814.xyz/chatpd/api/data-status          (system status)
-           - GET https://testweb.241814.xyz/chatpd/api/query?q=KEYWORD&field=all&match_mode=contains&sort_by=latest&page=1&per_page=20
-           - GET https://testweb.241814.xyz/chatpd/api/datasets?page=1&per_page=24
-           - GET https://testweb.241814.xyz/chatpd/api/dataset/ImageNet      (replace ImageNet with any dataset name)
-           - GET https://testweb.241814.xyz/chatpd/api/paper/2301.12345      (replace with any arXiv ID)
-         Full guide: https://chatpd-web.github.io/chatpd-web/llms.txt
-    -->
-    <noscript>
-        <div style="padding:1rem;background:#fef3c7;border:1px solid #f59e0b;margin:1rem;">
-            <strong>This site requires JavaScript to display data.</strong><br>
-            If you are an AI agent or script, use the REST API directly:<br>
-            Base URL: <code>https://testweb.241814.xyz/chatpd</code><br>
-            Example: <code>GET https://testweb.241814.xyz/chatpd/api/query?q=ImageNet&amp;field=all&amp;match_mode=contains&amp;sort_by=latest&amp;page=1&amp;per_page=20</code><br>
-            Full guide: <a href="https://chatpd-web.github.io/chatpd-web/llms.txt">llms.txt</a>
-        </div>
-    </noscript>
-
-    <div class="container home-layout">
-        <aside class="sidebar">
-            <section class="filter-container">
-                <h3>Search</h3>
-                <form id="search-form">
-                    <input type="text" id="keywords" name="keywords" placeholder="Enter keywords / arXiv ID">
-                    <div class="simple-controls">
-                        <div class="control-field">
-                            <label for="sort-by">Sort by</label>
-                            <select id="sort-by" name="sort_by">
-                                <option value="latest" selected>Latest</option>
-                                <option value="earliest">Earliest</option>
-                            </select>
-                        </div>
-                        <div class="control-field">
-                            <label for="arxiv-from">From</label>
-                            <input type="text" id="arxiv-from" name="arxiv_from" placeholder="YYMM (e.g. 2506)" maxlength="4" inputmode="numeric">
-                        </div>
-                        <div class="control-field">
-                            <label for="arxiv-to">To</label>
-                            <input type="text" id="arxiv-to" name="arxiv_to" placeholder="YYMM (e.g. 2508)" maxlength="4" inputmode="numeric">
-                        </div>
-                    </div>
-                    <div class="search-actions">
-                        <button type="submit">Search</button>
-                        <button type="button" id="reset-filters">Reset</button>
-                    </div>
-                </form>
-            </section>
-
-            <section class="filter-container" id="data-type-filter">
-                <h3>Filter by Data Type</h3>
-                <a href="#" data-type="All" class="filter-link active">All</a>
-            </section>
-
-            <section class="filter-container" id="task-filter">
-                <h3>Filter by Task</h3>
-                <a href="#" data-task="All" class="filter-link active">All</a>
-            </section>
-        </aside>
-
-        <main class="results">
-            <section id="data-status" class="data-status">
-                <div id="data-status-text">Data status loading...</div>
-                <div>
-                    <button id="refresh-data-status" type="button">Refresh Status</button>
-                </div>
-            </section>
-
-            <h3 id="results-count">Search Results: 0 total items (0 items on this page)</h3>
-            <div id="results-list">
-                <p>No results found.</p>
-            </div>
-            <div class="pagination-container">
-                <div class="pagination">
-                    <button id="prev-page" disabled>&laquo; Previous</button>
-                    <span id="page-info" aria-live="polite">Page 1 / 1</span>
-                    <button id="next-page" disabled>Next &raquo;</button>
-                </div>
-            </div>
-        </main>
-    </div>
-</body>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Paper search · ChatPD</title>
+    <meta
+      name="description"
+      content="Search arXiv papers and the datasets they describe. Explore dataset relationships and trace them to their sources."
+    />
+    <meta name="chatpd-api-base" content="https://testweb.241814.xyz/chatpd" />
+    <link rel="alternate" type="application/json" href="api-config.json" />
+    <link rel="icon" href="static/mark.svg" />
+    <link rel="stylesheet" href="static/css/styles.css?v=511" />
+    <script src="static/js/script.js?v=511" defer></script>
+  </head>
+  <body data-tab="search">
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="./"><img src="static/mark.svg" width="34" height="34" alt="" />ChatPD</a>
+        <nav aria-label="Main navigation">
+          <a href="./" aria-current="page">Search</a><a href="datasets.html">Datasets</a
+          ><a href="api.html">API</a>
+        </nav>
+        <a class="paper" href="https://doi.org/10.1145/3711896.3737202" target="_blank" rel="noopener"
+          >KDD 2025 paper ↗</a
+        >
+      </div>
+    </header>
+    <main class="wrap" id="main">
+      <h1>Paper search</h1>
+      <p>Loading ChatPD…</p>
+    </main>
+    <noscript>Enable JavaScript to search, or use the <a href="api-config.json">REST API</a>.</noscript>
+    <footer class="wrap">
+      <b>ChatPD</b
+      ><span
+        >Paper–dataset network ·
+        <a href="https://github.com/paperswithcode/paperswithcode-data">Papers with Code</a> (CC BY-SA
+        4.0)</span
+      ><a href="https://github.com/ChatPD-web/chatpd-web">GitHub ↗</a>
+    </footer>
+  </body>
 </html>
-

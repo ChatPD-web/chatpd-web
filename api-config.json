@@ -1,6 +1,6 @@
 {
   "name": "ChatPD API",
-  "description": "REST API for dataset usage in academic papers. Use this base URL to fetch data programmatically or via AI agents. NOTE: The web UI loads all data from this API — do NOT scrape the HTML pages, they contain no data.",
+  "description": "REST API for dataset usage in academic papers. Use this base URL to fetch data programmatically or via AI agents. NOTE: The web UI loads all data from this API \u2014 do NOT scrape the HTML pages, they contain no data.",
   "base_url": "https://testweb.241814.xyz/chatpd",
   "documentation_url": "https://chatpd-web.github.io/chatpd-web/api.html",
   "agent_guide_url": "https://chatpd-web.github.io/chatpd-web/llms.txt",
@@ -13,8 +13,13 @@
     "datasets": {
       "path": "/api/datasets",
       "method": "GET",
-      "params": ["page", "per_page", "search"],
-      "description": "List all dataset entities with usage counts (paginated). per_page max 100.",
+      "params": [
+        "page",
+        "per_page",
+        "search",
+        "sort"
+      ],
+      "description": "Resolved entities only. Sort by papers, records, used or latest. Up to 100 entries per page.",
       "example": "GET https://testweb.241814.xyz/chatpd/api/datasets?page=1&per_page=24"
     },
     "dataset_detail": {
@@ -26,8 +31,23 @@
     "query": {
       "path": "/api/query",
       "method": "GET",
-      "params": ["q", "field", "match_mode", "page", "per_page", "sort_by", "sort_order", "conditions", "arxiv_from", "arxiv_to", "include_stats"],
-      "description": "Search records. q=keywords, field=all|arxiv_id|title|dataset_name|dataset_entity|task|data_type, match_mode=any|all|exact, sort_by=latest|earliest|title, arxiv_from/arxiv_to=YYMM format (e.g. 2401). per_page max 50.",
+      "params": [
+        "q",
+        "field",
+        "match_mode",
+        "page",
+        "per_page",
+        "sort_by",
+        "sort_order",
+        "conditions",
+        "arxiv_from",
+        "arxiv_to",
+        "include_stats",
+        "dataset_relation",
+        "match_status",
+        "logic"
+      ],
+      "description": "Use words for full-text AND search (all fields). Use contains, prefix, exact for specific fields. Pass arxiv_from and arxiv_to in YYMM. Set include_stats=false for faster pagination. Limit 50 rows per page.",
       "example": "GET https://testweb.241814.xyz/chatpd/api/query?q=ImageNet&field=dataset_name&sort_by=latest&page=1&per_page=20"
     },
     "paper": {

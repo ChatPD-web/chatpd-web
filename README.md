@@ -1,75 +1,41 @@
-# TLDR
+# ChatPD · paper–dataset search
 
-## Database Info
+[Website](https://chatpd-web.github.io/chatpd-web/) · [API examples](https://chatpd-web.github.io/chatpd-web/api.html) · [KDD paper](https://doi.org/10.1145/3711896.3737202)
 
-```sql
-CREATE TABLE IF NOT EXISTS dataset_usage (
-    arxiv_id TEXT,
-    dataset_name TEXT,
-    title TEXT,
-    dataset_summary TEXT,
-    task TEXT,
-    data_type TEXT,
-    location TEXT,
-    scale TEXT,
-    dataset_citation TEXT,
-    dataset_provider TEXT,
-    dataset_url TEXT,
-    dataset_publicly_available TEXT,
-    other_info TEXT,
-    entity_name TEXT,
-    dataset_entity TEXT,
-    papers_with_code_url TEXT,
-    homepage TEXT,
-    arxiv_time_key INTEGER,
-    arxiv_yymm_key INTEGER,
-    PRIMARY KEY (arxiv_id, dataset_name)
-)
+Search across extracted descriptions, follow an arXiv paper to its datasets, or browse matched entities and the papers where they appear.
+
+## What the numbers mean
+
+- One row in `dataset_usage` is an extracted description. Different URLs or relations can produce multiple rows with the same paper and name.
+- Papers count unique arXiv IDs. A resolved dataset has a catalog entity. Unmatched names remain searchable.
+- Paper–dataset pairs count each arXiv ID and resolved entity once. The used subset requires at least one row labeled `used`. These labels are predictions. Check the original paper before drawing conclusions.
+- The catalog ranks by paper count in the UI. The compatibility field `usage_count` counts descriptions. `paper_count` and `used_count` count distinct papers.
+
+## Build a fresh release
+
+Use Python 3.10+, SQLite with FTS5, and the zstd CLI. Work in a **new, private staging directory** with a copy of this code. Keep snapshots outside the public repository. A snapshot folder contains ChatPD_WebData.ndjson.zst and summary.json. See src/build_snapshot.py for the expected counts.
+
+```sh
+mkdir -p data
+python3 -m src.build_snapshot "$SNAPSHOT" data/chatpd_data.db --release 2026-12-31
+python3 -m src.finish_snapshot data/chatpd_data.db --titles "$TITLES"
+python3 tests/snapshot.py
 ```
 
-## License
+Use the release date of your input. In the second step omit `--titles "$TITLES"` if no title supplement is available. The optional UTF-8 file contains one JSON pair [arxiv_id, title] per line. Only missing titles are filled. Always run the second step to build the compact search projection. Failed builds must be discarded or isolated. Do not run the legacy JSON-array importer against a live release.
 
-Dataset Entity Database: https://github.com/paperswithcode/paperswithcode-data (CC-BY-SA 4.0)
+The web app uses Flask, Flask-CORS, Gunicorn and gevent. Run from the staging root.
 
-## Data Refresh
-
-- Default import source: `data/final_product/ChatPD_WebData_from_db.json`
-- Rebuild SQLite data from the default source:
-
-```bash
-python3 -m src.json2db
+```sh
+mkdir -p logs
+GUNICORN_BIND=127.0.0.1:5080 gunicorn -c gunicorn_config.py src.web_app.search_engine:app
 ```
 
-- Optional custom source:
+Check /api/data-status and /api/query against the expected snapshot before deployment. Connections use SQLite read-only immutable mode. Keep snapshots immutable and restart the service when replacing them. Save the previous code and DB as a pair. With app preloading, a worker reload alone can retain the previous application.
 
-```bash
-CHATPD_JSON_FILE=data/final_product/ChatPD_WebData.json python3 -m src.json2db
-```
+The HTML pages are static. A push to main triggers GitHub Pages. Publish the API first. The canonical detail pages are `dataset.html?name=...` and `paper.html?id=...`. Legacy /dataset/ links redirect through 404.html.
 
-- Optional import tuning for large JSON files:
-
-```bash
-CHATPD_BATCH_SIZE=2000 CHATPD_COMMIT_EVERY=20000 python3 -m src.json2db
-```
-
-- What `src/json2db.py` does:
-  - Stream reads the top-level JSON array to avoid loading the full file in memory
-  - Rebuilds `data/chatpd_data.db` and recreates table `dataset_usage`
-  - Upserts rows by primary key `(arxiv_id, dataset_name)` via `REPLACE INTO`
-  - Precomputes `arxiv_time_key` / `arxiv_yymm_key` for faster `latest/earliest` sorting and YYMM filtering
-
-- After rebuilding DB, restart backend service (Gunicorn/systemd) so API reads latest data.
-
-- Check latest data status in running service:
-  - API: `GET /api/data-status`
-  - Home page: data status panel (record count, dataset count, JSON/DB update time, file size)
-
-## Backend Structure
-
-- `src/web_app/search_engine.py`: Flask app entry, page routes, existing API routes
-- `src/web_app/query_service.py`: 独立查询服务层（统一查询、按 arXiv ID 查询）
-- `src/json2db.py`: JSON -> SQLite 数据导入脚本
-- `docs/architecture.md`: 项目架构文档（系统结构、数据流、API 约定、演进建议）
+Dataset entity source: [Papers with Code](https://github.com/paperswithcode/paperswithcode-data) (CC BY-SA 4.0).
 
 ## Query APIs (Updated)
 
@@ -78,7 +44,8 @@ CHATPD_BATCH_SIZE=2000 CHATPD_COMMIT_EVERY=20000 python3 -m src.json2db
   - Params:
     - `q` (关键词，可空)
     - `field` (`all|arxiv_id|title|dataset_name|dataset_entity|task|data_type`)
-    - `match_mode` (`contains|exact|prefix`)
+    - `match_mode` (`words|contains|exact|prefix`)
+    - `match_status` 与 `dataset_relation` 可单独筛选，详见 llms.txt
     - `logic` (`and|or`)：多条件组合逻辑
     - `conditions` (JSON 数组字符串)：高级检索规则，元素格式 `{field, value, match_mode}`
     - `sort_by` (`latest|earliest|title|arxiv_id|dataset_name|dataset_entity|task|data_type|scale|location`)

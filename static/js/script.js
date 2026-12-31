@@ -1,392 +1,444 @@
-document.addEventListener("DOMContentLoaded", () => {
-    const cache = new Map();
-    const CACHE_EXPIRY = 5 * 60 * 1000;
+'use strict';
+const main = document.getElementById('main');
+const root = document.querySelector('[name=chatpd-api-base]').content + '/api/';
+const tab = document.body.dataset.tab;
+const params = new URLSearchParams(location.search);
+const value = (key) => params.get(key) || '';
+const page = Math.min(9999999, Math.max(1, parseInt(value('page'), 10) || 1));
+const fmt = (n) => Number(n).toLocaleString('en-US');
+const esc = (v) =>
+  String(v ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
+const enc = encodeURIComponent;
+const nameLink = (n) => 'dataset.html?name=' + enc(n);
+const isValid = (v) =>
+  v && !['none', 'n/a', 'null', 'unknown'].includes(String(v).trim().toLowerCase());
+const link = (url, text) =>
+  /^https?:\/\/[^\s]+$/i.test(url || '')
+    ? `<a target="_blank" rel="noopener noreferrer" href="${esc(url)}">${esc(text)} ↗</a>`
+    : '';
+const icon =
+  '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>';
 
-    const getApiUrl = () => {
-        const hostname = window.location.hostname;
-        if (hostname === "chatpd-web.github.io" || hostname.includes("github.io")) {
-            return "https://testweb.241814.xyz/chatpd";
-        }
-        if (hostname === "localhost" || hostname === "127.0.0.1") {
-            return "";
-        }
-        return "https://testweb.241814.xyz/chatpd";
+async function api(path, options = {}) {
+  const url = new URL(path, root);
+  for (const [k, v] of Object.entries(options)) if (v !== '') url.searchParams.set(k, v);
+  const res = await fetch(url, { signal: AbortSignal.timeout(28000) });
+  if (!res.ok)
+    throw Error(
+      res.status === 400
+        ? 'Check the search terms and date range.'
+        : res.status === 404
+          ? 'This dataset could not be found.'
+          : 'The search service is unavailable.',
+    );
+  return res.json();
+}
+
+function errorBox(e) {
+  return (
+    '<p class="empty" role="alert">' +
+    esc(e.message) +
+    ' <button onclick="location.reload()">Retry</button> <a href="./">Reset search</a></p>'
+  );
+}
+function route(changes) {
+  const p = new URLSearchParams(params);
+  Object.entries(changes).forEach(([key, v]) => (v ? p.set(key, v) : p.delete(key)));
+  return '?' + esc(p.toString());
+}
+function pagination(total) {
+  if (!total)
+    return (
+      '<div class="empty">No results. Try a broader search or <a href="' +
+      (tab === 'catalog' ? 'datasets.html' : './') +
+      '">clear filters</a>.</div>'
+    );
+  const href = (n) => route({ page: n }) + '#results';
+  return `<nav class="pages" aria-label="Results pages">${page > 1 ? '<a href="' + href(page - 1) + '">← Previous</a>' : '<span></span>'}
+      <span>Page ${fmt(page)} of ${fmt(total)}</span>${page < total ? '<a href="' + href(page + 1) + '">Next →</a>' : '<span></span>'}</nav>`;
+}
+function select(key, label, choices, current = value(key)) {
+  return (
+    '<label>' +
+    label +
+    '<select name="' +
+    key +
+    '">' +
+    choices
+      .map(
+        ([id, text]) =>
+          '<option value="' +
+          esc(id) +
+          '" ' +
+          (current === id ? 'selected' : '') +
+          '>' +
+          esc(text) +
+          '</option>',
+      )
+      .join('') +
+    '</select></label>'
+  );
+}
+function bar(placeholder) {
+  return `<div class="searchbar">${icon}<input aria-label="Search" type="search" name="q" placeholder="${placeholder}" value="${esc(value('q'))}" maxlength="512"><button class="primary">Search</button></div>`;
+}
+function metrics(items) {
+  return (
+    '<div class="metrics">' +
+    items
+      .map(
+        ([label, n, desc]) => `<div title="${esc(desc)}"><b>${fmt(n)}</b><span>${label}</span></div>`,
+      )
+      .join('') +
+    '</div>'
+  );
+}
+function counts(m) {
+  return metrics([
+    ['Papers', m.total_papers, 'Distinct arXiv IDs'],
+    ['Descriptions', m.total_records, 'All extracted records'],
+    ['Matched datasets', m.total_datasets, 'Distinct resolved entities'],
+    [
+      'Paper–dataset pairs',
+      m.paper_dataset_pairs,
+      'Distinct links, including mentions and unknown relations',
+    ],
+  ]);
+}
+function row(r) {
+  const name = r.dataset_entity;
+  const id = r.arxiv_id;
+  const relation = r.dataset_relation || 'unknown';
+  const title = r.title || 'arXiv:' + id;
+  const pill = relation === 'unknown' ? 'Unclassified' : relation;
+  const fields = [
+    ['Original name', r.dataset_name],
+    ['Entity match', r.dataset_source || r.match_status],
+    ['Task', r.task],
+    ['Data type', r.data_type],
+    ['Provider', r.dataset_provider],
+    ['Scale', r.scale],
+    ['Location', r.location],
+    ['Citation', r.dataset_citation],
+    ['Notes', r.other_info],
+  ];
+  return `<article class="record">
+      <div class="meta"><span class="tag ${relation === 'used' ? 'used' : ''}">${esc(pill)}</span>
+      ${name ? '<a class="entity" href="' + nameLink(name) + '">' + esc(name) + '</a>' : '<b>' + esc(r.dataset_name) + '</b><span>Unresolved</span>'}
+      <a class="id" href="paper.html?id=${enc(id)}">arXiv:${esc(id)}</a></div>
+      ${tab === 'paper' ? '' : '<h3><a href="paper.html?id=' + enc(id) + '">' + esc(title) + '</a></h3>'}
+      ${tab !== 'paper' && name && name !== r.dataset_name ? '<div class="original">Reported as ' + esc(r.dataset_name) + '</div>' : ''}
+      ${isValid(r.dataset_summary) ? '<p>' + esc(r.dataset_summary) + '</p>' : ''}
+      <details><summary>Record details</summary>
+      <dl>${fields
+        .filter(([, v]) => isValid(v))
+        .map(([k, v]) => '<dt>' + k + '</dt><dd>' + esc(v) + '</dd>')
+        .join('')}</dl>
+      ${link(r.dataset_url || r.homepage, 'Dataset source')} ${link('https://arxiv.org/abs/' + enc(id), 'arXiv')} <a href="${root}paper/${enc(id)}">Paper JSON ↗</a></details>
+    </article>`;
+}
+function savePage(data) {
+  const button = document.getElementById('save');
+  if (!button) return;
+  button.onclick = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+    );
+    a.download = tab === 'paper' ? 'chatpd-' + value('id') + '.json' : 'chatpd-page-' + page + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+}
+function list(d) {
+  return (
+    `<div class="row"><h2>${fmt(d.results_count)} descriptions</h2>
+        ${d.results.length ? '<button id="save">↓ Page JSON</button>' : ''}</div>` +
+    d.results.map(row).join('') +
+    pagination(d.total_pages)
+  );
+}
+function art() {
+  // Two overlapping constellations echo the paper–dataset graph.
+  let edges = '',
+    nodes = '';
+  const centers = [
+    [110, 111],
+    [269, 93],
+    [206, 175],
+  ];
+  centers.forEach(([x, y], j) => {
+    for (let i = 0; i < 24; i++) {
+      const a = i * 2.4 + j,
+        d = 17 + Math.sqrt(i) * 16;
+      const u = (x + Math.cos(a) * d * 1.17).toFixed(1),
+        v = (y + Math.sin(a) * d * 0.88).toFixed(1);
+      edges += `<path d="M${u} ${v}L${x} ${y}"/>`;
+      if (i % 4 === 0) edges += `<path d="M${u} ${v}L${centers[(j + 1) % 3].join(' ')}"/>`;
+      nodes += `<circle cx="${u}" cy="${v}" r="${i % 7 === 2 ? 4.5 : 2.1}" fill="${j === 2 ? '#119484' : '#3657d5'}"/>`;
+    }
+    nodes += `<circle cx="${x}" cy="${y}" r="11" stroke="white" stroke-width="3" fill="${j === 2 ? '#119484' : '#2649d9'}"/>`;
+  });
+  return `<svg class="graph" aria-hidden="true" viewBox="0 0 390 260"><g stroke="#4965bc" stroke-width=".85" opacity=".3">${edges}</g>${nodes}</svg>`;
+}
+
+const relations = [
+  ['', 'All relations'],
+  ['used', 'Used'],
+  ['introduced', 'Introduced'],
+  ['mentioned', 'Mentioned'],
+  ['unknown', 'Unclassified'],
+];
+const sort = [
+  ['latest', 'Newest first'],
+  ['earliest', 'Oldest first'],
+];
+function validMonth(k) {
+  const raw = value(k);
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(raw) ? raw.slice(2).replace('-', '') : '';
+}
+function filters() {
+  return `<aside id="filterbox"><div class="row"><h2>Filters</h2><button type="button" id="toggle" aria-expanded="false">Show filters</button><a href="./">Reset</a></div>
+      ${select('relation', 'Relation', relations)}
+      ${select('status', 'Entity match', [
+        ['', 'All descriptions'],
+        ['matched', 'Matched'],
+        ['unmatched', 'Unmatched'],
+        ['ambiguous', 'Ambiguous'],
+        ['conflict', 'Conflicting'],
+      ])}
+      <div id="types"></div>
+      <label>From<input name="from" type="month" min="2007-04" max="2099-12" value="${esc(value('from'))}"></label>
+      <label>Through<input name="to" type="month" min="2007-04" max="2099-12" value="${esc(value('to'))}"></label>
+      <button class="apply">Apply filters</button>
+      <p class="note">Relations come from paper extracts. Unclassified records have no relation label. An entity match links a name to the catalog.</p>
+    </aside>`;
+}
+function controls() {
+  document.querySelectorAll('form').forEach((form) => {
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const p = new URLSearchParams();
+      for (const [k, v] of new FormData(form)) if (v.trim()) p.set(k, v.trim());
+      location.assign(location.pathname + '?' + p.toString() + '#results');
     };
-
-    const getBaseUrl = () => {
-        const path = window.location.pathname;
-        if (path.includes("/chatpd-web/")) {
-            return "/chatpd-web";
-        }
-        return "";
-    };
-
-    const apiUrl = getApiUrl();
-    const baseUrl = getBaseUrl();
-
-    const form = document.getElementById("search-form");
-    const keywordsInput = document.getElementById("keywords");
-    const sortByInput = document.getElementById("sort-by");
-    const arxivFromInput = document.getElementById("arxiv-from");
-    const arxivToInput = document.getElementById("arxiv-to");
-    const resetButton = document.getElementById("reset-filters");
-    const resultsList = document.getElementById("results-list");
-    const resultsCount = document.getElementById("results-count");
-    const pageInfo = document.getElementById("page-info");
-    const prevPageBtn = document.getElementById("prev-page");
-    const nextPageBtn = document.getElementById("next-page");
-    const dataTypeFilter = document.getElementById("data-type-filter");
-    const taskFilter = document.getElementById("task-filter");
-    const dataStatusText = document.getElementById("data-status-text");
-    const refreshDataStatusBtn = document.getElementById("refresh-data-status");
-
-    let currentPage = 1;
-    let totalPages = 1;
-    let selectedDataType = "All";
-    let selectedTask = "All";
-    let activeRequestController = null;
-
-    function getCachedData(key) {
-        const item = cache.get(key);
-        if (item && Date.now() - item.timestamp < CACHE_EXPIRY) {
-            return item.data;
-        }
-        cache.delete(key);
-        return null;
-    }
-
-    function setCachedData(key, data) {
-        cache.set(key, { data, timestamp: Date.now() });
-    }
-
-    function debounce(func, wait) {
-        let timeout;
-        return (...args) => {
-            clearTimeout(timeout);
-            timeout = setTimeout(() => func(...args), wait);
-        };
-    }
-
-    function escapeHtml(text) {
-        return (text ?? "")
-            .toString()
-            .replaceAll("&", "&amp;")
-            .replaceAll("<", "&lt;")
-            .replaceAll(">", "&gt;")
-            .replaceAll('"', "&quot;")
-            .replaceAll("'", "&#039;");
-    }
-
-    function normalizeYymm(value) {
-        const compact = (value || "").trim().replace(/\D/g, "");
-        if (!compact) return "";
-        if (/^\d{4}$/.test(compact)) return compact;
-        return "";
-    }
-
-    function updateNavigationAndAssets() {
-        document.querySelectorAll(".top-nav a").forEach((link) => {
-            if (link.getAttribute("href") === "./") {
-                link.setAttribute("href", baseUrl + "/" || "./");
-            } else if (link.getAttribute("href") === "datasets") {
-                link.setAttribute("href", baseUrl + "/datasets");
-            }
-        });
-        const cssLink = document.getElementById("css-link");
-        if (baseUrl && cssLink) {
-            cssLink.href = `${baseUrl}/static/css/styles.css`;
-        }
-    }
-
-    function showLoading() {
-        resultsList.innerHTML = '<div class="loading">Loading...</div>';
-    }
-
-    function fetchDataStatus() {
-        dataStatusText.textContent = "Data status loading...";
-        fetch(`${apiUrl}/api/data-status`)
-            .then((response) => response.json())
-            .then((data) => {
-                const totalRecords = Number(data.total_records || 0).toLocaleString();
-                const totalDatasets = Number(data.total_datasets || 0).toLocaleString();
-                const dbMtime = data.database_mtime || "N/A";
-                dataStatusText.textContent =
-                    `Updated: ${dbMtime} | Records: ${totalRecords} | Datasets: ${totalDatasets}`;
-            })
-            .catch((error) => {
-                console.error("Error fetching data status:", error);
-                dataStatusText.textContent = "Failed to fetch data status.";
-            });
-    }
-
-    function updateActiveFilter(container, activeLink) {
-        container.querySelectorAll(".filter-link").forEach((link) => link.classList.remove("active"));
-        if (activeLink) {
-            activeLink.classList.add("active");
-        }
-    }
-
-    function buildConditions() {
-        const conditions = [];
-        if (selectedDataType !== "All") {
-            conditions.push({ field: "data_type", match_mode: "exact", value: selectedDataType });
-        }
-        if (selectedTask !== "All") {
-            conditions.push({ field: "task", match_mode: "exact", value: selectedTask });
-        }
-        return conditions;
-    }
-
-    function populateDataTypeFilter(dataTypes) {
-        dataTypeFilter.querySelectorAll('.filter-link:not([data-type="All"])').forEach((link) => link.remove());
-        dataTypes.forEach((item) => {
-            const link = document.createElement("a");
-            link.href = "#";
-            link.dataset.type = item.data_type;
-            link.textContent = `${item.data_type} (${item.count})`;
-            link.className = "filter-link";
-            if (item.data_type === selectedDataType) {
-                link.classList.add("active");
-            }
-            link.addEventListener("click", (event) => {
-                event.preventDefault();
-                selectedDataType = item.data_type;
-                currentPage = 1;
-                updateActiveFilter(dataTypeFilter, link);
-                fetchResults();
-            });
-            dataTypeFilter.appendChild(link);
-        });
-    }
-
-    function populateTaskFilter(tasks) {
-        taskFilter.querySelectorAll('.filter-link:not([data-task="All"])').forEach((link) => link.remove());
-        tasks.forEach((item) => {
-            const link = document.createElement("a");
-            link.href = "#";
-            link.dataset.task = item.task;
-            link.textContent = `${item.task} (${item.count})`;
-            link.className = "filter-link";
-            if (item.task === selectedTask) {
-                link.classList.add("active");
-            }
-            link.addEventListener("click", (event) => {
-                event.preventDefault();
-                selectedTask = item.task;
-                currentPage = 1;
-                updateActiveFilter(taskFilter, link);
-                fetchResults();
-            });
-            taskFilter.appendChild(link);
-        });
-    }
-
-    function initAllFilterLinks() {
-        const dataTypeAllLink = dataTypeFilter.querySelector('a[data-type="All"]');
-        const taskAllLink = taskFilter.querySelector('a[data-task="All"]');
-
-        dataTypeAllLink?.addEventListener("click", (event) => {
-            event.preventDefault();
-            selectedDataType = "All";
-            currentPage = 1;
-            updateActiveFilter(dataTypeFilter, dataTypeAllLink);
-            fetchResults();
-        });
-
-        taskAllLink?.addEventListener("click", (event) => {
-            event.preventDefault();
-            selectedTask = "All";
-            currentPage = 1;
-            updateActiveFilter(taskFilter, taskAllLink);
-            fetchResults();
-        });
-    }
-
-    function initializeFilters() {
-        initAllFilterLinks();
-        fetch(`${apiUrl}/api/filters`)
-            .then((response) => response.json())
-            .then((data) => {
-                populateDataTypeFilter(data.top_data_types || []);
-                populateTaskFilter(data.top_tasks || []);
-                initAllFilterLinks();
-            })
-            .catch((error) => {
-                console.error("Error fetching filters:", error);
-            });
-    }
-
-    function displayResults(results) {
-        if (!results || results.length === 0) {
-            resultsList.innerHTML = '<div class="no-results">No results found.</div>';
-            return;
-        }
-
-        const fragments = [];
-        results.forEach((result) => {
-            let displayTitle = (result.title || "").trim();
-            if (!displayTitle || displayTitle === "None" || displayTitle === "null") {
-                displayTitle = result.arxiv_id ? `arXiv:${result.arxiv_id}` : (result.dataset_name || "Research Study");
-            }
-
-            const titleHtml = result.arxiv_id
-                ? `<h3><a href="https://arxiv.org/abs/${encodeURIComponent(result.arxiv_id)}" target="_blank" rel="noopener noreferrer">${escapeHtml(displayTitle)}</a></h3>`
-                : `<h3>${escapeHtml(displayTitle)}</h3>`;
-
-            let datasetHtml = "<p><strong>Dataset:</strong> N/A</p>";
-            if (result.dataset_entity) {
-                const datasetUrl = `${baseUrl}/dataset/${encodeURIComponent(result.dataset_entity)}`;
-                datasetHtml = `<p><strong>Dataset:</strong> <a href="${datasetUrl}">${escapeHtml(result.dataset_entity)}</a></p>`;
-            } else if (result.dataset_name) {
-                datasetHtml = `<p><strong>Dataset:</strong> ${escapeHtml(result.dataset_name)}</p>`;
-            }
-
-            const extraFields = [
-                result.arxiv_id
-                    ? `<p><strong>arXiv ID:</strong> <a href="https://arxiv.org/abs/${encodeURIComponent(result.arxiv_id)}" target="_blank" rel="noopener noreferrer">${escapeHtml(result.arxiv_id)}</a></p>`
-                    : "",
-                result.task ? `<p><strong>Task:</strong> ${escapeHtml(result.task)}</p>` : "",
-                result.data_type ? `<p><strong>Data Type:</strong> ${escapeHtml(result.data_type)}</p>` : "",
-                result.dataset_summary ? `<p><strong>Summary:</strong> ${escapeHtml(result.dataset_summary)}</p>` : "",
-            ]
-                .filter(Boolean)
-                .join("");
-
-            fragments.push(`<article class="result-item">${titleHtml}${datasetHtml}${extraFields}</article>`);
-        });
-        resultsList.innerHTML = fragments.join("");
-    }
-
-    function updatePagination() {
-        prevPageBtn.disabled = currentPage <= 1;
-        nextPageBtn.disabled = currentPage >= totalPages || totalPages === 0;
-        pageInfo.textContent = `Page ${Math.max(currentPage, 1)} / ${Math.max(totalPages, 1)}`;
-    }
-
-    function buildQueryParams() {
-        const keywords = keywordsInput.value.trim();
-        const params = new URLSearchParams({
-            q: keywords,
-            field: "all",
-            match_mode: "contains",
-            page: String(currentPage),
-            per_page: "10",
-            sort_by: sortByInput.value || "latest",
-            include_stats: "false",
-        });
-
-        const conditions = buildConditions();
-        if (conditions.length > 0) {
-            params.set("conditions", JSON.stringify(conditions));
-        }
-
-        if (arxivFromInput.value) {
-            const from = normalizeYymm(arxivFromInput.value);
-            if (from) params.set("arxiv_from", from);
-        }
-        if (arxivToInput.value) {
-            const to = normalizeYymm(arxivToInput.value);
-            if (to) params.set("arxiv_to", to);
-        }
-        return params;
-    }
-
-    function fetchResults() {
-        const params = buildQueryParams();
-        const cacheKey = params.toString();
-        const cached = getCachedData(cacheKey);
-        if (cached) {
-            displayResults(cached.results);
-            totalPages = cached.total_pages || 1;
-            resultsCount.textContent = `Search Results: ${cached.results_count} total items (${cached.results.length} items on this page)`;
-            updatePagination();
-            return;
-        }
-
-        if (activeRequestController) {
-            activeRequestController.abort();
-        }
-        activeRequestController = new AbortController();
-
-        showLoading();
-        fetch(`${apiUrl}/api/query?${params.toString()}`, { signal: activeRequestController.signal })
-            .then((response) => {
-                if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                return response.json();
-            })
-            .then((data) => {
-                setCachedData(cacheKey, data);
-                displayResults(data.results);
-                totalPages = data.total_pages || 1;
-                resultsCount.textContent = `Search Results: ${data.results_count} total items (${data.results.length} items on this page)`;
-                updatePagination();
-            })
-            .catch((error) => {
-                if (error.name === "AbortError") return;
-                console.error("Error fetching results:", error);
-                resultsList.innerHTML = '<div class="error">Error fetching results. Please try again.</div>';
-                resultsCount.textContent = "Search Results: 0 total items (0 items on this page)";
-                totalPages = 1;
-                updatePagination();
-            });
-    }
-
-    const debouncedSearch = debounce(() => {
-        currentPage = 1;
-        fetchResults();
-    }, 350);
-
-    form.addEventListener("submit", (event) => {
-        event.preventDefault();
-        currentPage = 1;
-        fetchResults();
-    });
-    keywordsInput.addEventListener("input", debouncedSearch);
-    sortByInput.addEventListener("change", () => {
-        currentPage = 1;
-        fetchResults();
-    });
-    arxivFromInput.addEventListener("change", () => {
-        arxivFromInput.value = normalizeYymm(arxivFromInput.value);
-        currentPage = 1;
-        fetchResults();
-    });
-    arxivToInput.addEventListener("change", () => {
-        arxivToInput.value = normalizeYymm(arxivToInput.value);
-        currentPage = 1;
-        fetchResults();
-    });
-
-    prevPageBtn.addEventListener("click", () => {
-        if (currentPage > 1) {
-            currentPage -= 1;
-            fetchResults();
-        }
-    });
-    nextPageBtn.addEventListener("click", () => {
-        if (currentPage < totalPages) {
-            currentPage += 1;
-            fetchResults();
-        }
-    });
-
-    resetButton.addEventListener("click", () => {
-        keywordsInput.value = "";
-        sortByInput.value = "latest";
-        arxivFromInput.value = "";
-        arxivToInput.value = "";
-        selectedDataType = "All";
-        selectedTask = "All";
-        updateActiveFilter(dataTypeFilter, dataTypeFilter.querySelector('a[data-type="All"]'));
-        updateActiveFilter(taskFilter, taskFilter.querySelector('a[data-task="All"]'));
-        currentPage = 1;
-        fetchResults();
-    });
-
-    updateNavigationAndAssets();
-    initializeFilters();
-    fetchDataStatus();
-    refreshDataStatusBtn?.addEventListener("click", fetchDataStatus);
-    updatePagination();
-    fetchResults();
-});
+    form
+      .querySelectorAll('select[name=sort]')
+      .forEach((s) => (s.onchange = () => form.requestSubmit()));
+  });
+}
+function fieldOptions(filters) {
+  document.getElementById('types').innerHTML = ['data_type', 'task']
+    .map((k) => {
+      const entries = filters['top_' + k + 's'].map((x) => [x[k], x[k]]);
+      if (value(k) && !entries.some((e) => e[0] === value(k))) entries.unshift([value(k), value(k)]);
+      return select(k, k === 'task' ? 'Task' : 'Data type', [['', 'All'], ...entries]);
+    })
+    .join('');
+}
+async function search() {
+  const q = value('q').trim(),
+    field = value('field');
+  main.innerHTML = `<form><section class="hero">
+      <div><span class="kicker">Paper–dataset network</span>
+      <h1>Find the data <em>behind papers.</em></h1>
+      ${bar('Paper, dataset or arXiv ID')}
+      <div class="examples">Try <a href="?q=ImageNet#results">ImageNet</a><a href="?q=Gaia+DR3#results">Gaia DR3</a><a href="?q=GIFT-Eval#results">GIFT-Eval</a></div></div>${art()}</section>
+      <div id="stats" aria-live="polite"></div>
+      <div class="layout" id="results">${filters()}<section>
+      <div class="toolbar">${select('field', 'Search in', [
+        ['', 'All fields'],
+        ['title', 'Paper title'],
+        ['dataset_name', 'Dataset name'],
+        ['dataset_entity', 'Matched dataset'],
+        ['arxiv_id', 'arXiv ID'],
+      ])}
+      ${select('sort', 'Order', sort)}</div>
+      <div id="hits" aria-live="polite">Loading records…</div></section></div></form>`;
+  controls();
+  const toggle = document.getElementById('toggle');
+  toggle.onclick = () => {
+    const open = document.getElementById('filterbox').classList.toggle('open');
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.textContent = open ? 'Hide filters' : 'Show filters';
+  };
+  if (['relation', 'status', 'from', 'to', 'task', 'data_type'].some(value)) toggle.click();
+  api('data-status')
+    .then((m) => {
+      document.getElementById('stats').innerHTML =
+        counts(m) +
+        `<div class="note">Snapshot ${esc(m.release)} · ${fmt(m.linked_papers)} papers linked to the catalog · ${fmt(m.used_pairs)} pairs labeled “used” · <a href="api.html#counts">How counts work</a></div>`;
+    })
+    .catch(() => {});
+  api('filters')
+    .then(fieldOptions)
+    .catch(() => {});
+  const id = q.replace(/^arxiv:\s*/i, '').replace(/v\d+$/, '');
+  const byId = !field && /^\d{4}\.\d{4,5}$/.test(id);
+  const conditions = ['data_type', 'task']
+    .filter((k) => value(k))
+    .map((k) => ({ field: k, value: value(k), match_mode: 'exact' }));
+  const d = await api('query', {
+    q: byId ? id : q,
+    field: byId ? 'arxiv_id' : field || 'all',
+    match_mode: byId ? 'exact' : field ? 'contains' : 'words',
+    dataset_relation: value('relation'),
+    match_status: value('status'),
+    include_stats: false,
+    page,
+    per_page: 12,
+    arxiv_from: validMonth('from'),
+    arxiv_to: validMonth('to'),
+    sort_by: value('sort') || 'latest',
+    conditions: conditions.length ? JSON.stringify(conditions) : '',
+  });
+  document.getElementById('hits').innerHTML = list(d);
+  savePage(d.results);
+  if (location.hash === '#results')
+    (document.getElementById('hits') || document.getElementById('results'))?.scrollIntoView();
+}
+async function catalog() {
+  main.innerHTML = `<section class="sub"><span class="kicker">Entity index</span><h1>Datasets</h1>
+      <form class="catalog">${bar('Find a dataset by name')}${select('sort', 'Sort by', [
+        ['papers', 'Most papers'],
+        ['used', 'Most used'],
+        ['latest', 'Recently linked'],
+        ['records', 'Most descriptions'],
+      ])}</form></section>
+      <div id="results" aria-live="polite">Loading datasets…</div>`;
+  controls();
+  const d = await api('datasets', {
+    page,
+    per_page: 24,
+    search: value('q'),
+    sort: value('sort') || 'papers',
+  });
+  document.getElementById('results').innerHTML =
+    `<h2>${fmt(d.total_count)} matched datasets</h2>
+      <div class="grid">${d.datasets
+        .map(
+          (r) => `<a class="card" href="${nameLink(r.dataset_entity)}">
+        <strong>${esc(r.dataset_entity)} ↗</strong>
+        <div>${fmt(r.paper_count)} papers <span>·</span> ${fmt(r.used_count)} labeled used</div></a>`,
+        )
+        .join('')}</div>` + pagination(d.total_pages);
+  if (location.hash === '#results')
+    (document.getElementById('hits') || document.getElementById('results'))?.scrollIntoView();
+}
+async function entity() {
+  const name = value('name');
+  if (!name) return location.replace('datasets.html');
+  document.title = name + ' · ChatPD';
+  main.innerHTML = `<section class="sub"><a href="datasets.html">← Dataset catalog</a>
+      <h1>${esc(name)}</h1><div id="trend"></div><div id="related"></div></section>
+      <form class="toolbar"><input type="hidden" name="name" value="${esc(name)}">
+      ${select('relation', 'Relation', relations)}${select('sort', 'Order', sort)}<button class="apply">Apply</button></form>
+      <div id="results" aria-live="polite">Loading records…</div>`;
+  controls();
+  const path = 'dataset/' + enc(name);
+  api(path + '/trends')
+    .then((d) => {
+      const years = d.yearly_summary;
+      const max = Math.max(...years.map((y) => y.paper_count));
+      document.getElementById('trend').innerHTML =
+        `<h2>Linked papers by year</h2><div class="bars">${years
+          .map(
+            (y) =>
+              `<div><b>${fmt(y.paper_count)}</b><i style="height:${Math.max(2, (90 * y.paper_count) / max)}px"></i>${y.year}</div>`,
+          )
+          .join('')}</div>`;
+    })
+    .catch(() => {});
+  api(path + '/related', { top_n: 6 })
+    .then((d) => {
+      if (d.related.length)
+        document.getElementById('related').innerHTML =
+          '<h2>In the same papers</h2><div class="examples">' +
+          d.related
+            .map(
+              (r) => `<a href="${nameLink(r.entity)}">${esc(r.entity)} · ${fmt(r.co_usage_count)}</a>`,
+            )
+            .join('') +
+          '</div>';
+    })
+    .catch(() => {});
+  const d = await api('query', {
+    field: 'dataset_entity',
+    match_mode: 'exact',
+    q: name,
+    include_stats: false,
+    sort_by: value('sort') || 'latest',
+    dataset_relation: value('relation'),
+    page,
+    per_page: 12,
+  });
+  document.getElementById('results').innerHTML = list(d);
+  savePage(d.results);
+  if (location.hash === '#results')
+    (document.getElementById('hits') || document.getElementById('results'))?.scrollIntoView();
+}
+async function paper() {
+  const id = value('id');
+  if (!/^\d{4}\.\d{4,5}$/.test(id)) throw Error('Enter an arXiv ID in Search.');
+  const d = await api('paper/' + enc(id));
+  if (!d.count) throw Error('No descriptions for this paper.');
+  document.title = d.paper_title + ' · ChatPD';
+  const names = d.summary.datasets;
+  main.innerHTML =
+    `<section class="sub">
+      <a href="./">← Paper search</a>
+      <h1 class="paperTitle">${esc(d.paper_title)}</h1>
+      <div class="meta">${link('https://arxiv.org/abs/' + enc(id), 'arXiv:' + id)} <span>${fmt(names.length)} matched datasets</span></div>
+      <div class="examples">${names.map((n) => '<a href="' + nameLink(n) + '">' + esc(n) + '</a>').join('')}</div>
+      </section><div class="row"><h2>${fmt(d.count)} descriptions</h2><button id="save">↓ Paper JSON</button></div>` +
+    d.records.map(row).join('');
+  savePage(d);
+}
+function docs() {
+  const endpoints = [
+    [
+      'Search descriptions',
+      'query?match_mode=words&q=image+classification&include_stats=false',
+      'All words must occur. For field-specific queries use contains, prefix or exact. Add arxiv_from and arxiv_to in YYMM format.',
+    ],
+    [
+      'Filter relations',
+      'query?q=Gaia+DR3&field=dataset_entity&match_mode=exact&dataset_relation=used',
+      'Filter by dataset_relation (used, introduced, mentioned, unknown) or match_status (matched, unmatched, ambiguous, conflict).',
+    ],
+    [
+      'Browse datasets',
+      'datasets?sort=papers&per_page=20',
+      'Sort by papers, used, records or latest. Filter names with search.',
+    ],
+    [
+      'Explore a dataset',
+      'dataset/SIMBAD/trends',
+      'Use /related for co-occurring datasets. URL-encode entity names.',
+    ],
+    ['Look up a paper', 'paper/2301.12345', 'Supply a full arXiv ID without a version suffix.'],
+    ['Check the snapshot', 'data-status', 'View counts, release date and covered months.'],
+  ];
+  main.innerHTML = `<section class="sub docs"><span class="kicker">Developer reference</span>
+      <h1>ChatPD API</h1><p>Use HTTPS GET requests. Responses are JSON. Pages start at 1. The page size limit is 50 for records and 100 for datasets.</p>
+      <a href="api-config.json">API schema ↗</a> · <a href="llms.txt">Agent guide ↗</a>
+      ${endpoints
+        .map(
+          ([title, path, desc]) => `<article><h2>${title}</h2><p>${desc}</p>
+      <a class="code" href="${esc(root + path)}">GET ${esc(root + path)} ↗</a></article>`,
+        )
+        .join('')}
+      <article id="counts"><h2>How counts work</h2>
+      <p>Each description records an extraction from a paper. Different names, links or relations may yield several descriptions. Papers count distinct arXiv IDs. Matched datasets count distinct catalog entities.</p>
+      <p>Each paper–dataset pair counts once, including mentions and unclassified relations. A used pair has at least one extraction labeled used. These labels are model outputs and may contain errors. Verify claims against the original paper.</p>
+      <p>Coverage varies by month and research area. Trends show linked papers in this snapshot and can include partial years.</p></article></section>`;
+}
+Promise.resolve()
+  .then({ search, catalog, entity, paper, api: docs }[tab])
+  .catch((e) => {
+    (document.getElementById('hits') || document.getElementById('results') || main).innerHTML =
+      errorBox(e);
+  });
