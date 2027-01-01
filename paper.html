@@ -9,29 +9,19 @@
       content="Search arXiv papers and the datasets they describe. Explore dataset relationships and trace them to their sources."
     />
     <meta name="chatpd-api-base" content="https://testweb.241814.xyz/chatpd" />
-    <link rel="alternate" type="application/json" href="api-config.json" />
     <link rel="icon" href="static/mark.svg" />
-    <link rel="stylesheet" href="static/css/styles.css?v=511" />
-    <script src="static/js/script.js?v=511" defer></script>
+    <link rel="stylesheet" href="static/css/styles.css?v=517" />
+    <script src="static/js/script.js?v=517" defer></script>
+    <link rel="stylesheet" href="static/css/shell.css?v=517" />
   </head>
-  <body data-tab="paper">
-    <header>
-      <div class="wrap bar">
-        <a class="brand" href="./"><img src="static/mark.svg" width="34" height="34" alt="" />ChatPD</a>
-        <nav aria-label="Main navigation">
-          <a href="./" aria-current="page">Search</a><a href="datasets.html">Datasets</a
-          ><a href="api.html">API</a>
-        </nav>
-        <a class="paper" href="https://doi.org/10.1145/3711896.3737202" target="_blank" rel="noopener"
-          >KDD 2025 paper ↗</a
-        >
-      </div>
-    </header>
+  <body data-api-version="511" data-tab="paper">
+    <header class="site-header"></header>
+    <script src="static/js/shell.js?v=517"></script>
     <main class="wrap" id="main">
       <h1>Paper details</h1>
       <p>Loading ChatPD…</p>
     </main>
-    <noscript>Enable JavaScript to search, or use the <a href="api-config.json">REST API</a>.</noscript>
+    <noscript>Enable JavaScript to search.</noscript>
     <footer class="wrap">
       <b>ChatPD</b
       ><span

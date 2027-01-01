@@ -36,3 +36,6 @@ start_chatpd.sh.superpowers/
 *.db
 *.db-*
 *.db.zst
+
+graph.gz
+*.new

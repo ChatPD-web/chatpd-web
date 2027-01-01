@@ -1,6 +1,6 @@
 # ChatPD · paper–dataset search
 
-[Website](https://chatpd-web.github.io/chatpd-web/) · [API examples](https://chatpd-web.github.io/chatpd-web/api.html) · [KDD paper](https://doi.org/10.1145/3711896.3737202)
+[Website](https://chatpd-web.github.io/chatpd-web/) · [Search](https://chatpd-web.github.io/chatpd-web/search.html) · [KDD paper](https://doi.org/10.1145/3711896.3737202)
 
 Search across extracted descriptions, follow an arXiv paper to its datasets, or browse matched entities and the papers where they appear.
 
@@ -37,38 +37,8 @@ The HTML pages are static. A push to main triggers GitHub Pages. Publish the API
 
 Dataset entity source: [Papers with Code](https://github.com/paperswithcode/paperswithcode-data) (CC BY-SA 4.0).
 
-## Query APIs (Updated)
+## Network release
 
-- `GET /api/query`
-  - Primary query endpoint used by frontend
-  - Params:
-    - `q` (关键词，可空)
-    - `field` (`all|arxiv_id|title|dataset_name|dataset_entity|task|data_type`)
-    - `match_mode` (`words|contains|exact|prefix`)
-    - `match_status` 与 `dataset_relation` 可单独筛选，详见 llms.txt
-    - `logic` (`and|or`)：多条件组合逻辑
-    - `conditions` (JSON 数组字符串)：高级检索规则，元素格式 `{field, value, match_mode}`
-    - `sort_by` (`latest|earliest|title|arxiv_id|dataset_name|dataset_entity|task|data_type|scale|location`)
-    - `sort_order` (`asc|desc`)
-    - `include_stats` (`true|false`)：返回 task/data_type 命中分布（默认 `true`）
-    - `page`, `per_page`
-  - Response extras:
-    - `per_page`, `returned_count`
-    - `query_meta.include_stats`
+In private staging, supply the matching graph.gz (gzip JSON array of names, distinct paper counts, and displayed edges as zero-based [left, right, count] triples in node order). Run `python3 src/build_network.py` after building the snapshot, then run both `python3 tests/snapshot.py` and `python3 tests/network.py`. Deploy the verified network.db alongside the matching snapshot. Keep all database files outside the site. Use preloaded workers behind a loopback reverse proxy that overwrites X-Real-IP with the client address.
 
-- `GET /api/search`
-  - Backward-compatible simple wrapper (internally reuses query service)
-  - Params:
-    - `keywords`
-    - `data_type`, `task`
-    - `sort_by`, `sort_order`
-    - `include_stats`
-    - `page`, `per_page`
-
-- `GET /api/paper/<arxiv_id>`
-  - 返回指定论文对应的全部数据集使用记录
-  - 新增 `summary` 字段（数据集数、任务数、数据类型数等）
-
-- `GET /api/dataset/<dataset_entity>`
-  - 返回数据集详情、使用记录
-  - 新增 `summary` 字段（论文数、任务数、数据类型数、地域数等）
+The public map contains aggregate connections. Paper details load as needed. Results are paginated and rate limited. Check extracted labels against the source paper. Coverage varies by date and field.

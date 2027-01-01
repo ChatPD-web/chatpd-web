@@ -7,11 +7,14 @@ from src.web_app.search_engine import app
 
 app.testing = True
 client = app.test_client()
+# Independent functional scenarios. Single-client throttling is tested in network.py.
+from itertools import count
+cases = count(1)
 
 
 def get(path, status=200):
     start = time.monotonic()
-    response = client.get("/api/" + path, headers={"Origin": "https://chatpd-web.github.io"})
+    response = client.get("/api/" + path, headers={"X-Real-IP": f"192.0.2.{next(cases)}", "Origin": "https://chatpd-web.github.io"})
     print(path[:70], response.status_code, round(time.monotonic() - start, 3), flush=True)
     assert response.status_code == status
     assert "Access-Control-Allow-Origin" in response.headers
