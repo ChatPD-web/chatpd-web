@@ -6,6 +6,7 @@ import json
 import re
 from pathlib import Path
 import sqlite3
+from .paper_ids import paper_id
 
 DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data/chatpd_data.db")
 
@@ -104,6 +105,8 @@ def _build_query_condition(q: str, field: str, match_mode: str) -> Tuple[str, Li
 
     if len(q) > 512:
         raise ValueError("Search text too long")
+    if field == "arxiv_id" and match_mode == "exact":
+        return "arxiv_id = ?", [paper_id(q) or q]
     if match_mode == "words":
         if field != "all":
             raise ValueError("words requires field=all")
@@ -205,6 +208,9 @@ def _build_where_clause(
         )
 
     if (q or "").strip():
+        # A complete paper ID is an indexed key, not a bag of FTS tokens.
+        if field == "all" and match_mode in {"contains", "words", "exact"} and paper_id(q.strip()):
+            field, match_mode = "arxiv_id", "exact"
         clause, clause_params = _build_query_condition(q.strip(), field, match_mode)
         sql_parts.append(clause)
         params.extend(clause_params)
@@ -462,11 +468,11 @@ def get_dataset_trends(dataset_entity: str) -> Dict:
     try:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT SUBSTR(arxiv_id, 1, 2) || SUBSTR(arxiv_id, 3, 2) AS year_month,
+            SELECT printf('%04d', arxiv_yymm_key) AS year_month,
                    COUNT(DISTINCT arxiv_id) as paper_count
             FROM dataset_usage
             WHERE dataset_entity = ?
-              AND arxiv_id GLOB '[0-9][0-9][0-9][0-9].[0-9]*'
+              AND arxiv_yymm_key IS NOT NULL
             GROUP BY year_month ORDER BY year_month
         """, (dataset_entity,))
         monthly = [dict(row) for row in cursor.fetchall()]

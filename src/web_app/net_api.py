@@ -13,6 +13,7 @@ import sqlite3
 import time
 
 from flask import jsonify, request, g
+from .paper_ids import paper_id
 from .query_service import DB_PATH, get_db_connection, metadata
 
 INDEX = Path(DB_PATH).with_name("network.db")
@@ -196,11 +197,11 @@ def shared():
     cursor = args["cursor"]
     if cursor == "1000000000":
         stamp, pid = 1000000000, ""
-    elif re.fullmatch(r"[0-9]{1,10}:[0-9]{4}\.[0-9]{4,5}", cursor):
-        t, pid = cursor.split(":")
-        stamp = int(t)
     else:
-        return jsonify(error="Invalid cursor"), 400
+        t, _, pid = cursor.partition(":")
+        if not re.fullmatch("[0-9]{1,10}", t) or not pid or paper_id(pid) != pid:
+            return jsonify(error="Invalid cursor"), 400
+        stamp = int(t)
     with closing(index()) as db:
         pair = db.execute(
             """select x.name,y.name,x.papers>y.papers from edges e
@@ -242,11 +243,11 @@ def shared():
 
 def source():
     args = request.args
-    pid = args.get("id", "")
+    pid = paper_id(args.get("id", ""))
     if (
         not INDEX.exists()
         or set(args) != {"id", "node"}
-        or not re.fullmatch(r"[0-9]{4}\.[0-9]{4,5}", pid)
+        or not pid
         or not re.fullmatch("[0-9]{1,5}", args["node"])
     ):
         return jsonify(error="Invalid reference"), 400

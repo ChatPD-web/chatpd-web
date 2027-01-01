@@ -1,3 +1,29 @@
+// Return only a canonical, version-free archive/number or YYMM.number.
+// Slashes separate path segments on arXiv and in the paper API. Encode the
+// entire ID only when it is a parameter in a ChatPD page or API query.
+function chatpdPaperId(value) {
+  if (typeof value !== 'string') return '';
+  const id = value.trim().toLowerCase()
+    .replace(/^arxiv:\s*/, '')
+    .replace(/^https?:\/\/(?:www\.)?arxiv\.org\/(?:abs|pdf|html)\/([^?#]+)(?:[?#].*)?$/, '$1')
+    .replace(/\.pdf$/, '').replace(/v[1-9]\d*$/, '');
+  const modern = /^(\d{2}(?:0[1-9]|1[0-2]))\.(\d{4,5})$/.exec(id);
+  if (modern) {
+    const [, month, number] = modern;
+    return month >= '0704' && number.length === (month < '1501' ? 4 : 5) && Number(number) ? id : '';
+  }
+  const legacy = /^([a-z]+(?:-[a-z]+)*)(?:\.[a-z-]+)?\/(\d{2}(?:0[1-9]|1[0-2]))(\d{3})$/.exec(id);
+  if (!legacy) return '';
+  const [, archive, month, number] = legacy;
+  return (month >= '9108' || month <= '0703') && Number(number) ? archive + '/' + month + number : '';
+}
+
+function chatpdPaperYear(id) {
+  const start = id.indexOf('/') + 1;
+  const year = Number(id.slice(start, start + 2));
+  return (start && year >= 91 ? 1900 : 2000) + year;
+}
+
 // Shared navigation and preference for all ChatPD views.
 (() => {
   const tab = document.body.dataset.tab;

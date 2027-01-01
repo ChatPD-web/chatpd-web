@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 from .json2db import to_row
+from .web_app.paper_ids import paper_id
 
 COLUMNS = """arxiv_id dataset_name title dataset_summary task data_type location scale
 dataset_citation dataset_provider dataset_url dataset_publicly_available other_info entity_name
@@ -13,14 +14,36 @@ dataset_entity papers_with_code_url homepage arxiv_time_key arxiv_yymm_key
 dataset_relation dataset_source match_status""".split()
 
 
+# The last two digits disambiguate the same monthly number in different
+# archives. Preserve existing cursor keys when adding archives to later builds.
+ARCHIVES = (
+    "astro-ph", "cond-mat", "cs", "gr-qc", "hep-ex", "hep-lat", "hep-ph",
+    "hep-th", "math", "math-ph", "nlin", "nucl-ex", "nucl-th", "physics", "q-bio",
+)
+
+
+def time_keys(pid, archives):
+    if not pid or paper_id(pid) != pid:
+        raise ValueError("Expected a canonical arXiv ID")
+    if "/" in pid:
+        archive, serial = pid.split("/")
+        month = int(serial[:4])
+        slot = archives.setdefault(archive, len(archives))
+        if slot >= 100:
+            raise ValueError("Too many legacy archives for the sort key")
+        return month * 100000 + int(serial[4:]) * 100 + slot, month
+    return int(pid[:4]) * 100000 + int(pid[5:]), int(pid[:4])
+
+
 def records(path):
+    archives = {name: i for i, name in enumerate(ARCHIVES)}
     with subprocess.Popen(["zstd", "-dc", "--", str(path)], stdout=subprocess.PIPE) as proc:
         for line in proc.stdout:
             obj = json.loads(line)
             row = list(to_row(obj))
-            if row[17] is None or not row[1]:
-                raise ValueError("Invalid paper or dataset identifier")
-            row[17] = int(row[0][:4]) * 100000 + int(row[0][5:].split("v")[0])
+            if not row[1]:
+                raise ValueError("Invalid dataset identifier")
+            row[17], row[18] = time_keys(row[0], archives)
             row.extend([obj.get("dataset relation") or "unknown",
                         obj.get("dataset source"), obj["match status"]])
             if bool(row[14]) != (row[-1] == "matched"):

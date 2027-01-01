@@ -11,6 +11,7 @@ from flask import Flask, request, jsonify, redirect
 from flask_cors import CORS
 
 from . import net_api
+from .paper_ids import paper_id
 from .query_service import (
     DB_PATH,
     SELECT_FIELDS,
@@ -336,9 +337,12 @@ def unified_query_api():
         return json_response({"error": "Internal server error"}, 500)
 
 
-@app.route("/api/paper/<arxiv_id>", methods=["GET"])
+@app.route("/api/paper/<path:arxiv_id>", methods=["GET"])
 def paper_detail_api(arxiv_id):
     """按 arXiv ID 查询论文关联的数据集记录。"""
+    arxiv_id = paper_id(arxiv_id)
+    if not arxiv_id:
+        return json_response({"error": "Invalid arXiv ID"}, 400)
     try:
         records = get_records_by_arxiv_id(arxiv_id)
         unique_datasets = sorted(

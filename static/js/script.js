@@ -52,7 +52,7 @@ async function api(path, options = {}) {
       res.status === 400
         ? 'Check the search terms and date range.'
         : res.status === 404
-          ? 'This dataset could not be found.'
+          ? (tab === 'paper' ? 'This paper could not be found.' : 'This dataset could not be found.')
           : 'The search service is unavailable.',
     );
   if (options.display) {
@@ -133,7 +133,7 @@ function counts(m) {
 }
 function row(r) {
   const name = r.dataset_entity;
-  const id = r.arxiv_id;
+  const id = chatpdPaperId(r.arxiv_id);
   const relation = r.dataset_relation || 'unknown';
   const title = r.title || 'arXiv:' + id;
   const pill = relation === 'unknown' ? 'Unclassified' : relation;
@@ -162,7 +162,7 @@ function row(r) {
         .filter(([, v]) => isValid(v))
         .map(([k, v]) => '<dt>' + k + '</dt><dd>' + esc(v) + '</dd>')
         .join('')}</dl>
-      ${link(r.dataset_url || r.homepage, 'Dataset source')} ${link('https://arxiv.org/abs/' + enc(id), 'arXiv')}</details>
+      ${link(r.dataset_url || r.homepage, 'Dataset source')} ${link('https://arxiv.org/abs/' + id, 'arXiv')}</details>
     </article>`;
 }
 const views = legacy ? [['descriptions', 'Descriptions']] : [
@@ -224,11 +224,11 @@ async function results(view, options) {
   if (location.hash === '#results') document.getElementById('results').scrollIntoView();
 }
 
-const networkPins = [{"name":"GSM8K","x":53.25,"y":46.5,"color":"#008d78"},{"name":"KITTI","x":32.17,"y":27.38,"color":"#276ad7"},{"name":"LibriSpeech","x":75.17,"y":17.88,"color":"#cb6922"},{"name":"MS COCO","x":41.25,"y":80.38,"color":"#8651c4"},{"name":"MIMIC-CXR","x":77.17,"y":79.5,"color":"#d6386f"},{"name":"MovieLens","x":18,"y":47.38,"color":"#007da7"}];
+const networkPins = [{"name":"GSM8K","x":55.83,"y":54.5,"color":"#008d78"},{"name":"MS COCO","x":26.58,"y":43.88,"color":"#276ad7"},{"name":"KITTI","x":81,"y":33.13,"color":"#cb6922"},{"name":"LibriSpeech","x":29.08,"y":80.5,"color":"#8651c4"},{"name":"CIFAR-10","x":14.75,"y":30.13,"color":"#d6386f"},{"name":"SST-2","x":73.33,"y":74.88,"color":"#007da7"}];
 function art() {
   return `<div class="network-intro">
     <div class="network-mini">
-      <a class="preview-map" href="index.html" aria-label="Open the dataset network"><img src="static/network.svg" width="1200" height="800" alt=""></a>
+      <a class="preview-map" href="index.html" aria-label="Open the dataset network"><img src="static/network.svg?v=531" width="1200" height="800" alt=""></a>
       ${networkPins.map(({name,x,y,color})=>`<a class="pin" style="left:${x}%;top:${y}%;--pin:${color}" href="index.html#dataset=${enc(name)}" title="See datasets appearing with ${esc(name)}"><i></i>${esc(name)}</a>`).join('')}
     </div>
     <a href="index.html" class="network-link">${glyph('nodes')} <span>Explore <span class="qualifier">dataset </span>network</span> ${glyph('right')}</a>
@@ -257,7 +257,7 @@ const filterIcon = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" 
 
 function monthField(key, label) {
   return `<label class="month-field">
-    <input aria-label="${label} month" name="${key}" type="month" min="2007-04" max="2099-12"
+    <input aria-label="${label} month" name="${key}" type="month" min="2005-01" max="2099-12"
       pattern="20[0-9]{2}-(0[1-9]|1[0-2])" placeholder="YYYY-MM" value="${esc(value(key))}">
     <span aria-hidden="true"></span></label>`;
 }
@@ -391,9 +391,11 @@ function fieldOptions(filters) {
 }
 async function search() {
   const q = value('q').trim(), field = value('field');
+  const id = chatpdPaperId(q);
+  const byId = id && (!field || field === 'arxiv_id');
   const unresolved = value('status') && value('status') !== 'matched';
   const selected = views.find(([k]) => k === value('view'));
-  const view = selected ? selected[0] : unresolved || legacy ? 'descriptions' : 'datasets';
+  const view = selected ? selected[0] : unresolved || legacy || byId ? 'descriptions' : 'datasets';
   const orders = view === 'datasets' ? ranking : sort;
   const order = orders.find(([k]) => k === value('sort'))?.[0] || orders[0][0];
   const scope = select('field', 'Search in', [
@@ -441,8 +443,6 @@ async function search() {
       panel.refresh();
     })
     .catch(() => {});
-  const id = q.replace(/^arxiv:\s*/i, '').replace(/v\d+$/, '');
-  const byId = !field && /^\d{4}\.\d{4,5}$/.test(id);
   const conditions = ['data_type', 'task']
     .filter((k) => value(k))
     .map((k) => ({ field: k, value: value(k), match_mode: 'exact' }));
@@ -565,9 +565,9 @@ async function entity() {
     document.getElementById('results').scrollIntoView();
 }
 async function paper() {
-  const id = value('id');
-  if (!/^\d{4}\.\d{4,5}$/.test(id)) throw Error('Enter an arXiv ID in Search.');
-  const d = await api('paper/' + enc(id));
+  const id = chatpdPaperId(value('id'));
+  if (!id) throw Error('Enter an arXiv ID in Search.');
+  const d = await api('paper/' + id);
   if (!d.count) throw Error('No descriptions for this paper.');
   document.title = d.paper_title + ' · ChatPD';
   const names = d.summary.datasets;
@@ -575,7 +575,7 @@ async function paper() {
     `<section class="sub paper-hero">
       <a href="search.html">← Paper search</a>
       <h1 class="paperTitle">${esc(d.paper_title)}</h1>
-      <div class="meta">${link('https://arxiv.org/abs/' + enc(id), 'arXiv:' + id)} <span>${fmt(names.length)} matched dataset${names.length === 1 ? '' : 's'}</span></div>
+      <div class="meta">${link('https://arxiv.org/abs/' + id, 'arXiv:' + id)} <span>${fmt(names.length)} matched dataset${names.length === 1 ? '' : 's'}</span></div>
       <div class="examples">${names.map((n) => '<a href="' + nameLink(n) + '">' + esc(n) + '</a>').join('')}</div>
       </section><div class="row"><h2>${fmt(d.count)} description${d.count === 1 ? '' : 's'}</h2></div>` +
     '<div class="paper-list">' + d.records.map(row).join('') + '</div>';

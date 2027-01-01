@@ -40,7 +40,7 @@ for pid, group in itertools.groupby(rows, key=lambda r: r[0]):
         if task:
             tasks[i][task] += 1
     for i in ids:
-        months[i][pid[:4]] += 1
+        months[i][pid.rsplit("/", 1)[-1][:4]] += 1
         counts[i].update(ids - {i})
         pairs += 1
 assert pairs == sum(freq) and all(sum(m.values()) == f for m, f in zip(months, freq))
