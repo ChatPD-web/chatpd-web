@@ -27,10 +27,10 @@ if net_api.INDEX.exists():
         if graph.exists():
             names, freq, edges, *extra = json.loads(gzip.decompress(graph.read_bytes()))
             ids = extra[0] if extra else list(range(len(names)))
-            assert sorted(db.execute("select id,name,papers from nodes")) == sorted(
+            assert sorted(map(tuple, db.execute("select id,name,papers from nodes"))) == sorted(
                 zip(ids, names, freq)
             )
-            assert sorted(db.execute("select a,b,num from edges")) == sorted(
+            assert sorted(map(tuple, db.execute("select a,b,num from edges"))) == sorted(
                 (*sorted((ids[a], ids[b])), w) for a, b, w in edges
             )
         pair = db.execute(
