@@ -9,7 +9,12 @@ db = sqlite3.connect(
 )
 db.execute("pragma cache_size=-8192")
 db.execute("pragma query_only=on")
-names, freq, edges = json.loads(gzip.decompress(Path("graph.gz").read_bytes()))
+names, freq, edges, *extra = json.loads(gzip.decompress(Path("graph.gz").read_bytes()))
+# Keep API identifiers stable for browsers still displaying the previous graph.
+api_ids = extra[0] if extra else list(range(len(names)))
+if (len(extra) > 1 or len(api_ids) != len(names) or len(set(api_ids)) != len(names)
+        or not all(type(i) is int and 0 <= i < 100000 for i in api_ids)):
+    raise ValueError("Invalid graph identifiers")
 index = {name: i for i, name in enumerate(names)}
 catalog = {
     name: (num, uses)
@@ -53,7 +58,7 @@ for i, n in enumerate(names):
     out.execute(
         "insert into nodes values (?,?,?,?,?,?,?,?)",
         (
-            i,
+            api_ids[i],
             n,
             *catalog[n],
             json.dumps(sorted(months[i].items())),
@@ -65,7 +70,9 @@ for i, n in enumerate(names):
 for a, b, num in edges:
     if counts[a][b] != num:
         raise ValueError((a, b, num, counts[a][b]))
-out.executemany("insert into edges values(?,?,?)", edges)
+out.executemany("insert into edges values(?,?,?)", (
+    (*sorted((api_ids[a], api_ids[b])), num) for a, b, num in edges
+))
 out.commit()
 assert out.execute("pragma quick_check").fetchone()[0] == "ok"
 out.close()

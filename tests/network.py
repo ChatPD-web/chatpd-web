@@ -22,6 +22,17 @@ def get(path, code=200, headers=origin):
 
 if net_api.INDEX.exists():
     with closing(net_api.index()) as db:
+        # Test all IDs, including new nodes whose API ID differs from their array position.
+        graph = Path(__file__).resolve().parents[1] / "graph.gz"
+        if graph.exists():
+            names, freq, edges, *extra = json.loads(gzip.decompress(graph.read_bytes()))
+            ids = extra[0] if extra else list(range(len(names)))
+            assert sorted(db.execute("select id,name,papers from nodes")) == sorted(
+                zip(ids, names, freq)
+            )
+            assert sorted(db.execute("select a,b,num from edges")) == sorted(
+                (*sorted((ids[a], ids[b])), w) for a, b, w in edges
+            )
         pair = db.execute(
             "select a,b,num from edges order by num desc limit 1"
         ).fetchone()
