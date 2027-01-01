@@ -42,3 +42,15 @@ Dataset entity source: [Papers with Code](https://github.com/paperswithcode/pape
 In private staging, supply the matching graph.gz (gzip JSON array of names, distinct paper counts, and displayed edges as zero-based [left, right, count] triples in node order). An optional fourth array contains stable API IDs in the same order as names. Keep IDs for surviving names, allocate new IDs above the previous high-water mark, and retire removed IDs. Embed the same array as raw.ids in the homepage. Use API IDs for shared-paper and passage queries, and array positions for drawing. Run `python3 src/build_network.py` after building the snapshot, then run both `python3 tests/snapshot.py` and `python3 tests/network.py`. Deploy the verified network.db alongside the matching snapshot. Keep all database files outside the site. Use preloaded workers behind a loopback reverse proxy that overwrites X-Real-IP with the client address.
 
 The public map contains aggregate connections. Paper details load as needed. Results are paginated and rate limited. Check extracted labels against the source paper. Coverage varies by date and field.
+
+## Optional daily counters
+
+Visitors can disable counts from the map help or a page footer. The production
+site respects GPC and Do Not Track. Local previews do not participate. The
+browser keeps a day number and a per-tab activity time locally. Only allowlisted
+event names and public graph IDs enter the counters. An empty search is counted
+without recording the search text. Ordinary web server logs are separate.
+
+Daily usage totals are retained for up to 90 days of activity. Older totals
+are removed on the next write. These are estimates. Browser settings, internal
+traffic and automated requests can affect them.

@@ -622,7 +622,7 @@ body.exploring #paperTabs{margin-bottom:4px}
     <button id="full" data-svg="full" title="Full screen" aria-label="Full screen"></button>
   </div>
 </header>
-<script src="static/js/shell.js?v=517"></script>
+<script src="static/js/shell.js?v=530"></script>
 <main aria-label="Dataset network">
 <aside><div id="options"><div class="row"><span>Shared papers</span><button class="icon" id="why" data-svg="info" title="How counts work"></button></div>
 <div class="switch" aria-label="Minimum shared papers"><button data-cut="1">1+</button><button data-cut="2">2+</button><button data-cut="3" aria-pressed="true">3+</button></div>
@@ -690,7 +690,7 @@ body.exploring #paperTabs{margin-bottom:4px}
 <p><b>Shared papers</b> sets the minimum number of papers listing both datasets. A mention counts, even if neither dataset was used in an experiment. <span id="pairHelp" hidden>Select a line or a count beside a neighbor to read shared papers.</span> Lowering the threshold shows more datasets and can change the groups.</p>
 <p><b>Colors</b> distinguish nearby communities. We grouped the full qualifying network with weighted Louvain, reducing the influence of papers that list many datasets. Each community is named for its most connected member by internal weight. Colors repeat and can change across thresholds.</p>
 <p><b>Lines</b> show a sample for readability. We retain the five strongest connections per dataset and their reverse links, then simplify at low zoom. Pair totals include every qualifying link. Zoom or select a node to see more.</p>
-<small>ChatPD · December 31, 2026 snapshot · Paper coverage through November 2026</small></dialog>
+<details style="font-size:13px;line-height:1.6;max-width:42em"><summary style="cursor:pointer">Privacy &amp; usage counts</summary>ChatPD counts views, broad referral categories, search outcomes, public map nodes and link clicks in daily totals. No search text, page URLs, IPs or visitor IDs are sent as analytics fields. The last visit day and tab activity time stay in your browser. We show up to 90 days and remove older totals on the next write. Hosting and API access logs are separate and may contain addresses and request URLs. We honor Do Not Track and Global Privacy Control. <button type="button" style="color:inherit;text-decoration:underline;background:transparent;border:0;cursor:pointer" data-count-setting>Usage settings</button></details><small>ChatPD · December 31, 2026 snapshot · Paper coverage through November 2026</small></dialog>
 <dialog id="pairDialog" aria-labelledby="pairNames">
 <header><div class="row"><span id="pairCount"></span><button class="icon" id="pairClose" aria-label="Close shared papers" data-svg="close"></button></div>
 <h2 id="pairNames"></h2><small>Both datasets appear in each paper. A mention alone counts. Newest first.</small></header>
@@ -809,6 +809,7 @@ async function readNetwork(path,ctl){
 const pairDialog=$('pairDialog');
 let pairState=null;
 function openPair(a,b,v){
+ window.chatpdCount?.('pair');
  const state=pairState={a,b,v,cursors:[1000000000],page:0};
  clear();$('pairCount').textContent=fmt(v)+' shared '+(v===1?'paper':'papers');
  $('pairNames').innerHTML=dot(a.g)+esc(a.n)+'<span>×</span>'+dot(b.g)+esc(b.n);
@@ -1156,7 +1157,7 @@ function disconnectBranch(){
 function switchLens(open){
  if(expanded===open||open&&!sel)return;
  cancelAnimationFrame(anim);
- if(open){origin=locationState();paperFeed.consume()}
+ if(open){window.chatpdCount?.('expand');origin=locationState();paperFeed.consume()}
  expanded=open;toggleInfo(false);
  sizeSurface();
  document.body.classList.toggle('exploring',open);map.classList.toggle('browsing',open);
@@ -1175,6 +1176,7 @@ function switchLens(open){
 function chooseCard(id){
  if(!id||!paperState?.seen.has(id))return;
  if(!expanded||id===selectedId)return;
+ window.chatpdCount?.('card');
  disconnectBranch();selectedId=id;
  renderBranch()
 }
@@ -1793,6 +1795,7 @@ function pick(n,fromMap=false){
  if(views.length>30)views.shift();
  if(group>=0&&n.g!==group)group=-1;
  sel=n;clear();
+ window.chatpdCount?.('select','node_'+raw.ids[n.i]);
  paperFeed.intent(n);
  if(phone.matches)side.classList.add('open');
  panel();

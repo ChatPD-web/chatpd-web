@@ -54,3 +54,92 @@
     if (e.persisted && !location.hash.includes('theme=')) apply(current());
   });
 })();
+
+// Optional production counters. Send fixed event names and public node IDs only.
+(() => {
+  const opt = 'chatpd.noCounts', dayKey = 'chatpd.lastDay', idle = 'chatpd.idle';
+  const blocked = () => navigator.globalPrivacyControl || navigator.doNotTrack === '1' ||
+    window.doNotTrack === '1' || navigator.webdriver || /bot|spider|crawl|preview/i.test(navigator.userAgent);
+  let queue = [], timer = 0;
+  function enabled() {
+    try { return !blocked() && localStorage.getItem(opt) !== '1'; }
+    catch { return false; }
+  }
+  function sync() {
+    if (!enabled()) {
+      queue = [];
+      try { localStorage.removeItem(dayKey); sessionStorage.removeItem(idle); } catch {}
+    }
+    document.querySelectorAll('[data-count-setting]').forEach(button => {
+      button.disabled = !!blocked();
+      button.textContent = blocked() ? 'Anonymous counts disabled by browser' :
+        enabled() ? 'Turn off anonymous counts' : 'Enable counts on next page';
+      button.onclick = () => {
+        try { localStorage.setItem(opt, enabled() ? '1' : '0'); sync(); }
+        catch { button.textContent = 'Counts off · storage unavailable'; }
+      };
+    });
+  }
+  document.addEventListener('DOMContentLoaded', sync);
+  window.addEventListener('storage', e => { if (e.key === opt) sync(); });
+  if (location.origin !== 'https://chatpd-web.github.io' ||
+      !location.pathname.startsWith('/chatpd-web/') || !enabled()) return;
+  function source() {
+    let h = '';
+    try { h = new URL(document.referrer).hostname; } catch {}
+    if (!h || h === location.hostname) return 'direct';
+    if (/(^|\.)(arxiv\.org|acm\.org|semanticscholar\.org|doi\.org|openreview\.net)$/.test(h) ||
+        h.startsWith('scholar.google.')) return 'academic';
+    if (/(^|\.)github\.com$/.test(h)) return 'github';
+    if (/(^|\.)(google\.[a-z.]+|bing\.com|baidu\.com|duckduckgo\.com)$/.test(h)) return 'search';
+    return 'other';
+  }
+  function flush() {
+    clearTimeout(timer); timer = 0;
+    const body = queue.join(',');
+    queue = [];
+    if (!body || !enabled()) return;
+    try {
+      fetch('https://testweb.241814.xyz/chatpd/api/count', {
+        method: 'POST', body, credentials: 'omit', referrerPolicy: 'no-referrer',
+        keepalive: true, cache: 'no-store', redirect: 'error', priority: 'low',
+      }).catch(() => {});
+    } catch {}
+  }
+  function count(...events) {
+    if (!enabled()) return;
+    try {
+      const now = Date.now(), day = Math.floor((now + 28800000) / 86400000);
+      const last = Number(localStorage.getItem(dayKey)), at = Number(sessionStorage.getItem(idle));
+      if (last !== day) {
+        events.push('browser');
+        if (last > 0 && day > last && day - last <= 30) events.push('returning');
+        localStorage.setItem(dayKey, String(day));
+      }
+      if (!at || now - at >= 1800000) events.push('visit', 'ref_' + source());
+      sessionStorage.setItem(idle, String(now));
+      if (queue.length + events.length > 16) flush();
+      queue.push(...events);
+      if (!timer) timer = setTimeout(flush, 1800);
+    } catch {}
+  }
+  window.chatpdCount = count;
+  function view() {
+    if (document.visibilityState !== 'visible') return;
+    document.removeEventListener('visibilitychange', view);
+    count('view_' + document.body.dataset.tab);
+  }
+  document.addEventListener('visibilitychange', view);
+  view();
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  window.addEventListener('pagehide', flush);
+  function outbound(e) {
+    if (!e.isTrusted || (e.type === 'auxclick' && e.button !== 1)) return;
+    const a = e.target.closest?.('a[href]');
+    if (!a) return;
+    if (a.hasAttribute('data-source')) count('source');
+    else if (a.hostname === 'arxiv.org') count('arxiv');
+  }
+  document.addEventListener('click', outbound, true);
+  document.addEventListener('auxclick', outbound, true);
+})();

@@ -20,7 +20,7 @@ const isValid = (v) =>
   v && !['none', 'n/a', 'null', 'unknown'].includes(String(v).trim().toLowerCase());
 const link = (url, text) =>
   /^https?:\/\/[^\s]+$/i.test(url || '')
-    ? `<a target="_blank" rel="noopener noreferrer" href="${esc(url)}">${esc(text)} ↗</a>`
+    ? `<a target="_blank" rel="noopener noreferrer" ${text === 'Dataset source' ? 'data-source' : ''} href="${esc(url)}">${esc(text)} ↗</a>`
     : '';
 const paths = {
   search: '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>',
@@ -182,10 +182,17 @@ function viewPicker(active, choices) {
   ).join('')}</nav><input type="hidden" name="view" value="${active}">`;
 }
 
+function countResults(total) {
+  if ((tab === 'search' || tab === 'catalog') && page === 1 && value('q').trim()) {
+    if (Number(total) === 0) window.chatpdCount?.('search', 'empty');
+    else if (Number(total) > 0) window.chatpdCount?.('search');
+  }
+}
 async function results(view, options) {
   const hits = document.getElementById('hits');
   if (view === 'descriptions') {
     const d = await api('query', options);
+    countResults(d.results_count);
     hits.innerHTML = `<h2>${fmt(d.results_count)} description${d.results_count === 1 ? '' : 's'}</h2>` +
       d.results.map(row).join('') + pagination(Math.min(d.total_pages, tab === 'entity' ? 2000 : 100)) +
       (tab !== 'entity' && d.total_pages > 100 ? '<p>Showing the first 100 pages. Refine your search to see more.</p>' : '');
@@ -211,6 +218,7 @@ async function results(view, options) {
       }
     });
     const pages = Number(hits.querySelector('[data-pages]').dataset.pages);
+    countResults(pages);
     hits.insertAdjacentHTML('beforeend', pagination(pages));
   }
   if (location.hash === '#results') document.getElementById('results').scrollIntoView();
@@ -472,6 +480,7 @@ async function catalog() {
     search: value('q'),
     sort: value('sort') || 'papers',
   });
+  countResults(d.total_count);
   document.getElementById('results').innerHTML =
     `<h2>${fmt(d.total_count)} matched dataset${d.total_count === 1 ? '' : 's'}</h2>
       <div class="grid">${d.datasets
